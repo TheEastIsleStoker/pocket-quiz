@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-font="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>便携题库随机抽题与错题本系统</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <!-- 顶部常驻导航栏 -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-area" id="brandHomeBtn" title="返回抽题主页">
+        <div class="brand-icon">题</div>
+        <div>
+          <div class="brand-title" id="headerTitle">便携随机刷题系统</div>
+        </div>
+        <span class="brand-badge" id="headerBankBadge">加载中...</span>
+      </div>
+
+      <nav class="nav-group" aria-label="主导航">
+        <button type="button" class="nav-btn active" id="navHomeBtn">
+          <span>🎲 随机抽题</span>
+        </button>
+        <button type="button" class="nav-btn" id="navQuizBtn" style="display:none;">
+          <span>✍️ 正在答题</span>
+        </button>
+        <button type="button" class="nav-btn" id="navWrongBookBtn">
+          <span>📕 错题本</span>
+          <span class="badge-pill zero" id="wrongBookCountBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="tool-group">
+        <button type="button" class="icon-btn" id="openDataModalBtn" title="导入新题库 JSON 或备份错题本">📂 题库与存档</button>
+        <button type="button" class="icon-btn" id="cycleThemeBtn" title="切换亮色 / 暖纸护眼 / 夜间深色主题">☀ 亮色</button>
+        <button type="button" class="icon-btn" id="cycleFontBtn" title="切换字号大小">字号: 标准</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="storage-warning" id="storageWarningBanner" style="display:none;">
+    ⚠️ 当前浏览器环境限制了本地持久存储（可能处于无痕模式或应用内临时预览），关闭页面后错题本可能无法保留。建议用系统浏览器打开，或做完题后点击右上角「题库与存档」导出备份文件。
+  </div>
+
+  <!-- 主内容区 -->
+  <main class="main-container">
+    <!-- ==================== 视图 1：随机抽题主页 ==================== -->
+    <section class="view-panel active" id="view-home">
+      <!-- 总体掌握度看板 -->
+      <div class="card">
+        <div class="section-header">
+          <div class="section-title">📊 当前所选题库掌握度概览</div>
+          <div class="section-sub" id="coverageSummaryText">题库覆盖率 0%</div>
+        </div>
+        <div class="stats-overview">
+          <div class="stat-tile">
+            <div class="stat-label"><span class="dot dot-unseen"></span>未练习新题</div>
+            <div class="stat-value" id="statUnseenVal">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label"><span class="dot dot-mastered"></span>已掌握</div>
+            <div class="stat-value" id="statMasteredVal">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label"><span class="dot dot-shaky"></span>易错预警 (错1次)</div>
+            <div class="stat-value" id="statShakyVal">0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label"><span class="dot dot-wrong"></span>错题本重点</div>
+            <div class="stat-value" id="statWrongVal">0</div>
+          </div>
+        </div>
+        <div class="mastery-bar-track" title="掌握度比例条">
+          <div class="mastery-seg mastered" id="barMastered" style="width:0%"></div>
+          <div class="mastery-seg shaky" id="barShaky" style="width:0%"></div>
+          <div class="mastery-seg wrong" id="barWrong" style="width:0%"></div>
+        </div>
+      </div>
+
+      <!-- 随机抽题配置面板 -->
+      <div class="card">
+        <!-- 1. 题库范围多选 -->
+        <div class="config-section">
+          <div class="section-header">
+            <div class="section-title">📚 1. 选择参与抽题的题库</div>
+            <div style="display:flex; gap:12px;">
+              <button type="button" class="text-link-btn" id="selectAllBanksBtn">全选全部题库</button>
+              <button type="button" class="text-link-btn" id="openImportQuickBtn">+ 导入新题库文件</button>
+            </div>
+          </div>
+          <div class="bank-grid" id="bankCardsGrid"></div>
+        </div>
+
+        <!-- 2. 证明题隔离与题型模式 -->
+        <div class="config-section" id="proofModeSection">
+          <div class="section-header">
+            <div class="section-title">🎯 2. 题型抽取范围（默认不抽证明题）</div>
+            <div class="section-sub">证明题需手动选择才会抽出</div>
+          </div>
+          <div class="pill-group" id="proofModePills"></div>
+        </div>
+
+        <!-- 3. 知识章节筛选（按所属题库作用域隔离，跨题库绝不重名串题） -->
+        <div class="config-section" id="categorySection">
+          <div class="section-header">
+            <div class="section-title">📂 3. 知识章节筛选</div>
+            <div class="section-sub">多题库并存时按题库独立隔离章节，互不冲突</div>
+          </div>
+          <div id="categoryChipsContainer"></div>
+        </div>
+
+        <!-- 4. 原卷题型细分筛选（仅在包含选择题时显示） -->
+        <div class="config-section" id="originTypeSection">
+          <div class="section-header">
+            <div class="section-title">🏷️ 4. 原卷题型筛选</div>
+            <div class="section-sub">可按原卷大题类型定向突破</div>
+          </div>
+          <div class="category-chips" id="originTypeChips"></div>
+        </div>
+
+        <!-- 5. 每轮抽题固定档位 -->
+        <div class="config-section">
+          <div class="section-header">
+            <div class="section-title">🔢 5. 选择本轮随机抽题数量</div>
+            <div class="section-sub" id="availablePoolHint">当前筛选范围共 0 题可用</div>
+          </div>
+          <div class="pill-group" id="drawCountTierPills"></div>
+        </div>
+
+        <!-- 启动与偏好开关 -->
+        <div class="Home-launch-bar">
+          <div class="toggles-row">
+            <label class="switch-label" title="开启后优先抽取还没做过的新题以及曾经做错过的易错题，避免反复抽到已熟练掌握的题">
+              <input type="checkbox" id="toggleSmartWeight" checked />
+              <span>智能防死角（优先未做与易错题）</span>
+            </label>
+            <label class="switch-label" title="开启后每次抽题随机打乱选项位置并重新映射 A/B/C/D 标签，防止死记硬背选项字母">
+              <input type="checkbox" id="toggleShuffleOptions" />
+              <span>选项随机乱序</span>
+            </label>
+            <label class="switch-label" title="开启后回答正确时自动延迟 0.55 秒进入下一题；回答错误或点不会做时始终停留展示答案">
+              <input type="checkbox" id="toggleAutoNext" checked />
+              <span>答对自动下一题</span>
+            </label>
+          </div>
+          <button type="button" class="primary-cta-btn" id="startQuizMainBtn">🎲 开始随机抽题</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图 2：沉浸式答题工作台 ==================== -->
+    <section class="view-panel" id="view-quiz">
+      <div class="quiz-top-bar">
+        <div class="progress-wrap">
+          <span class="progress-text" id="quizProgressLabel">第 1 / 10 题</span>
+          <div class="progress-track">
+            <div class="progress-fill" id="quizProgressBar" style="width:10%"></div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+          <label class="switch-label">
+            <input type="checkbox" id="quizInlineAutoNext" checked />
+            <span>答对自动下一题</span>
+          </label>
+          <button type="button" class="icon-btn" id="finishQuizEarlyBtn">提前结算本轮</button>
+        </div>
+      </div>
+
+      <div class="quiz-layout">
+        <!-- 左侧主答题卡片 -->
+        <div class="question-card" id="activeQuestionCard">
+          <div class="q-card-header">
+            <div class="q-tags-left" id="qHeaderTags"></div>
+            <button type="button" class="fav-wrong-btn" id="qToggleWrongBookBtn" title="快捷键: S">
+              ☆ 加入错题本
+            </button>
+          </div>
+
+          <!-- 题干 -->
+          <div class="q-stem" id="qStemContainer"></div>
+
+          <!-- 常规选择题选项区 -->
+          <div class="options-list" id="qOptionsContainer"></div>
+
+          <!-- 证明题专属交互区（选会做 / 不会做 + 二次确认） -->
+          <div id="qProofContainer" style="display:none;"></div>
+
+          <!-- 答案与结构化分块解析面板 -->
+          <div class="explanation-panel" id="qExplanationPanel" style="display:none;">
+            <div class="exp-summary-bar" id="qExpSummaryBar"></div>
+            <div id="qExpStructuredBody"></div>
+            <div class="note-box">
+              <span class="note-label">✏️ 我的笔记：</span>
+              <input type="text" class="note-input" id="qPersonalNoteInput" placeholder="记录本题易错点或记忆口诀（自动保存在本地，错题本同步显示）..." />
+            </div>
+          </div>
+
+          <!-- 底部操作按钮 -->
+          <div class="q-action-bar">
+            <button type="button" class="btn-secondary" id="prevQuestionBtn">← 上一题</button>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;" id="centerActionGroup">
+              <button type="button" class="btn-dont-know" id="dontKnowBtn" title="快捷键: H">🤔 不会做（看答案）</button>
+              <button type="button" class="btn-primary" id="submitMultiBtn" style="display:none;">确认提交答案</button>
+            </div>
+            <button type="button" class="btn-primary" id="nextQuestionBtn">下一题 →</button>
+          </div>
+        </div>
+
+        <!-- 右侧悬浮答题卡侧栏 -->
+        <aside class="sheet-card">
+          <div class="section-header" style="margin-bottom:4px;">
+            <div class="section-title" style="font-size:14.5px;">🗂 答题卡（点击跳题）</div>
+            <span class="section-sub" id="quizModeTagText">随机抽题</span>
+          </div>
+          <div class="sheet-grid" id="answerSheetGrid"></div>
+          <div class="live-score-row">
+            <span id="liveRightStat">✓ 答对: 0</span>
+            <span id="liveWrongStat">✕ 答错: 0</span>
+            <span id="liveDkStat">? 不会: 0</span>
+          </div>
+          <div class="shortcut-tip">
+            ⌨️ 快捷键：<strong>A~D / 1~4</strong> 选选项 · <strong>H</strong> 不会做 · <strong>S</strong> 加/移错题本 · <strong>← / → / Enter</strong> 翻题
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== 视图 3：本轮结算报告页 ==================== -->
+    <section class="view-panel" id="view-summary">
+      <div class="card">
+        <div class="summary-hero">
+          <div class="section-sub" id="summarySubTitle">本轮随机抽题已完成</div>
+          <div class="summary-rate" id="summaryAccuracyText">0%</div>
+          <div class="summary-metrics" id="summaryMetricsRow"></div>
+          <div class="summary-actions">
+            <button type="button" class="primary-cta-btn" id="retryWrongThisRoundBtn">🔥 立即重练本轮未掌握的题</button>
+            <button type="button" class="btn-secondary" id="drawAnotherSameRoundBtn">🎲 按原配置再抽一轮</button>
+            <button type="button" class="btn-secondary" id="goWrongBookFromSummaryBtn">📕 查看错题本</button>
+            <button type="button" class="btn-secondary" id="backHomeFromSummaryBtn">🏠 返回主页</button>
+          </div>
+        </div>
+
+        <div id="summaryNewWrongSection"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图 4：错题本深度管理工作台 ==================== -->
+    <section class="view-panel" id="view-wrongbook">
+      <!-- 错题本随机抽练启动条 -->
+      <div class="wb-drill-box" id="wbDrillBox">
+        <div>
+          <div style="font-weight:700; font-size:15.5px; margin-bottom:4px;">🎯 从错题本随机抽题重练</div>
+          <div class="section-sub">默认同样隔离证明题，可按需切换范围与固定抽题数</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <select class="filter-select" id="wbDrillProofSelect" aria-label="错题抽练题型范围">
+            <option value="no_proof">常规选择题（不含证明题）</option>
+            <option value="only_proof">仅抽错题本中的证明题</option>
+            <option value="all">全部错题混合抽取</option>
+          </select>
+          <div class="pill-group" id="wbDrillTierPills"></div>
+          <button type="button" class="btn-primary" id="startWbDrillBtn">开始错题抽练</button>
+        </div>
+      </div>
+
+      <!-- 错题筛选、阅读模式与三级删除工具栏 -->
+      <div class="card no-print" style="padding:16px 20px;">
+        <div class="wb-toolbar">
+          <div class="wb-filters">
+            <input type="search" class="filter-input" id="wbSearchInput" placeholder="🔍 搜索题干、选项、解析或笔记..." style="min-width:210px;" />
+            <select class="filter-select" id="wbBankFilter">
+              <option value="all">全部所属题库</option>
+            </select>
+            <select class="filter-select" id="wbKindFilter">
+              <option value="all">全部题型（含证明题）</option>
+              <option value="choice">仅常规选择题</option>
+              <option value="proof">仅证明题</option>
+            </select>
+            <select class="filter-select" id="wbSourceFilter">
+              <option value="all">全部入本原因</option>
+              <option value="auto">自动入本 (未掌握≥2次)</option>
+              <option value="manual">手动加入</option>
+            </select>
+            <select class="filter-select" id="wbSortSelect">
+              <option value="recent">按最近加入排序</option>
+              <option value="most_wrong">按错误次数从高到低</option>
+              <option value="id_order">按原卷题号顺序</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-top:10px; border-top:1px solid var(--border-color);">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="icon-btn" id="wbToggleRevealModeBtn">🙈 当前：遮罩自测模式（点击切换背诵模式）</button>
+            <button type="button" class="icon-btn" id="wbPrintBtn">🖨️ 打印 / 导出 PDF</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="icon-btn" id="wbToggleBatchModeBtn">☑ 批量选择删除</button>
+            <button type="button" class="icon-btn" id="wbSelectAllVisibleBtn" style="display:none;">全选当前列表</button>
+            <button type="button" class="btn-danger" id="wbDeleteSelectedBtn" style="display:none;">移出所选 (0)</button>
+            <button type="button" class="btn-danger" id="wbClearAllBtn">🗑 清空错题本</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 错题卡片列表 -->
+      <div id="wrongBookListContainer"></div>
+    </section>
+  </main>
+
+  <!-- ==================== 弹窗：题库增量导入与错题存档备份 ==================== -->
+  <div class="modal-backdrop" id="dataManageModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 style="font-size:17px;">📂 增量题库管理与个人学习存档</h3>
+        <button type="button" class="icon-btn" id="closeDataModalBtn">✕ 关闭</button>
+      </div>
+
+      <!-- 区块1：免改现有文件导入新题库 JSON -->
+      <div style="margin-bottom:22px;">
+        <div class="section-title" style="margin-bottom:6px;">➕ 添加新题库文件（免改现有代码文件）</div>
+        <p class="section-sub" style="margin-bottom:10px;">
+          方式一（发包推荐）：把新生成的 <code>.json</code> 题库放进 <code>banks/</code> 文件夹，双击运行一次 <code>刷新题库目录.bat</code> 即可自动汇总。<br />
+          方式二（网页直导）：直接点击下方区域或拖入一个或多个 <code>.json</code> 题库文件，立即载入当前浏览器持久使用：
+        </p>
+        <div class="drop-zone" id="jsonBankDropZone">
+          <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">📄 点击选择或拖入标准题库 .json 文件（支持多选）</div>
+          <div class="section-sub">自动校验格式并修复常见公式反斜杠转义</div>
+          <input type="file" id="jsonBankFileInput" accept=".json,application/json" multiple style="display:none;" />
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="icon-btn" id="downloadCatalogJsBtn" title="将当前所有题库（含刚导入的新题库）打包下载为 _catalog.js，放入 banks/ 目录即可直接打压缩包发给别人">📥 导出汇总 _catalog.js（用于打包分发）</button>
+          <button type="button" class="icon-btn" id="clearImportedBanksBtn">清除网页临时导入的题库</button>
+        </div>
+      </div>
+
+      <!-- 区块2：错题本与学习记录便携备份 -->
+      <div style="padding-top:16px; border-top:1px solid var(--border-color); margin-bottom:18px;">
+        <div class="section-title" style="margin-bottom:6px;">💾 错题本与学习记录备份迁移</div>
+        <p class="section-sub" style="margin-bottom:12px;">
+          错题本默认保存在当前电脑浏览器中。清理缓存或更换电脑前，可一键导出存档文件随文件夹带走：
+        </p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="btn-primary" id="exportProgressBtn">📤 导出错题本与学习存档 (.json)</button>
+          <button type="button" class="btn-secondary" id="importProgressBtn">📥 导入恢复存档 (.json)</button>
+          <input type="file" id="progressBackupInput" accept=".json,application/json" style="display:none;" />
+        </div>
+      </div>
+
+      <!-- 区块3：重置练习统计 -->
+      <div style="padding-top:16px; border-top:1px solid var(--border-color);">
+        <div class="section-title" style="margin-bottom:6px;">🧹 重置本地练习数据</div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="btn-danger" id="resetAllStatsBtn">重置所有刷题记录与错题本</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 确认弹窗（用于清空错题本 / 重置数据） -->
+  <div class="modal-backdrop" id="confirmDialogModal">
+    <div class="modal-box" style="max-width:430px;">
+      <div class="modal-header">
+        <h3 style="font-size:16.5px;" id="confirmDialogTitle">请确认操作</h3>
+      </div>
+      <p id="confirmDialogMessage" style="margin-bottom:20px; color:var(--text-secondary);"></p>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button type="button" class="btn-secondary" id="confirmDialogCancelBtn">取消</button>
+        <button type="button" class="btn-danger" id="confirmDialogOkBtn" style="background:var(--danger); color:#fff;">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部轻提示与 4 秒防误删撤回栈 -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- 1. 离线数学公式与分块解析引擎 -->
+  <script src="./assets/math-render.js"></script>
+  <!-- 2. 免跨域加载 banks/_catalog.js 内置题库目录 -->
+  <script src="./banks/_catalog.js"></script>
+  <!-- 3. 核心随机抽题与错题本应用逻辑 -->
+  <script src="./assets/app.js"></script>
+</body>
+</html>
