@@ -389,6 +389,10 @@ export interface UserPrefs {
   sequentialSkipMastered: boolean;
   /** 顺序通关：默认仅从未做题 */
   sequentialOnlyUnseen: boolean;
+  /** 随机抽题：默认排除已掌握 */
+  randomSkipMastered: boolean;
+  /** 随机抽题：默认仅抽未做新题 */
+  randomOnlyUnseen: boolean;
 }
 
 /* ==========================================================================
@@ -686,6 +690,8 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   studyMode: 'random',
   sequentialSkipMastered: false,
   sequentialOnlyUnseen: false,
+  randomSkipMastered: false,
+  randomOnlyUnseen: false,
 };
 
 /** 新建一条空的学习记录 */

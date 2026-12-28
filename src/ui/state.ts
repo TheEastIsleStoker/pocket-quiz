@@ -405,10 +405,12 @@ export class AppState {
 
   config(): SessionConfig {
     const p = this.prefs;
+    const isRandom = p.studyMode === 'random';
     return { mode: p.studyMode, bankIds: this.selectedIds, selectedScopedCats: p.selectedScopedCats,
       originTypes: p.selectedOriginTypes, tags: this.tags, tier: p.studyMode === 'exam' ? p.examTier : p.selectedTier,
       smartWeight: p.smartWeight, shuffleOptions: p.shuffleOptions, proofMode: p.proofMode,
-      skipMastered: p.sequentialSkipMastered, onlyUnseen: p.sequentialOnlyUnseen,
+      skipMastered: isRandom ? p.randomSkipMastered : p.sequentialSkipMastered,
+      onlyUnseen: isRandom ? p.randomOnlyUnseen : p.sequentialOnlyUnseen,
       durationMinutes: p.examDurationMinutes, examTier: p.examTier };
   }
 

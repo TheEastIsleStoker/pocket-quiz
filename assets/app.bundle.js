@@ -65,7 +65,9 @@
     examTier: "all",
     studyMode: "random",
     sequentialSkipMastered: false,
-    sequentialOnlyUnseen: false
+    sequentialOnlyUnseen: false,
+    randomSkipMastered: false,
+    randomOnlyUnseen: false
   };
   function createQuestionRecord(init = {}) {
     return {
@@ -2973,11 +2975,23 @@
   function matches(q, c) {
     return (c.proofMode === "mixed" || c.proofMode === "only_proof" === (q.kind === "proof")) && (c.selectedScopedCats.includes("all") || c.selectedScopedCats.includes(chapterOf(q))) && (c.originTypes.includes("all") || c.originTypes.includes(q.originType)) && (!c.tags.length || q.tags.some((tag) => c.tags.includes(tag)));
   }
-  function candidates(banks, c, stats, cursors) {
+  function candidates(banks, c, stats, cursors, now = Date.now()) {
     const sequential = c.mode === "sequential";
     const pool = banks.flatMap((bank) => {
       const filtered = bank.questions.filter((q) => matches(q, c));
-      return sequential ? sampleSequentialQuestions(filtered, stats, c).questions : filtered;
+      if (sequential) return sampleSequentialQuestions(filtered, stats, { ...c, nowMs: now }).questions;
+      if (c.mode === "random" && (c.onlyUnseen || c.skipMastered)) {
+        return filtered.filter((q) => {
+          const rec = stats[keyOf(q)];
+          if (c.onlyUnseen && rec && rec.attempts > 0) return false;
+          if (c.skipMastered) {
+            const status = getMasteryStatus(rec, now);
+            if (status === "mastered" || status === "learning") return false;
+          }
+          return true;
+        });
+      }
+      return filtered;
     });
     if (!sequential) return pool;
     const rest = pool.filter((q) => q.orderIndex >= (cursors[cursorKey(q.bankId, c)] ?? 0));
@@ -4198,6 +4212,7 @@
     }
     config() {
       const p = this.prefs;
+      const isRandom = p.studyMode === "random";
       return {
         mode: p.studyMode,
         bankIds: this.selectedIds,
@@ -4208,8 +4223,8 @@
         smartWeight: p.smartWeight,
         shuffleOptions: p.shuffleOptions,
         proofMode: p.proofMode,
-        skipMastered: p.sequentialSkipMastered,
-        onlyUnseen: p.sequentialOnlyUnseen,
+        skipMastered: isRandom ? p.randomSkipMastered : p.sequentialSkipMastered,
+        onlyUnseen: isRandom ? p.randomOnlyUnseen : p.sequentialOnlyUnseen,
         durationMinutes: p.examDurationMinutes,
         examTier: p.examTier
       };
@@ -5022,7 +5037,7 @@
     const controls = el("div", "stack");
     box.replaceChildren(controls);
     let total = entries.reduce((sum, e) => sum + (c.proofMode === "mixed" ? e.totalCount : c.proofMode === "only_proof" ? e.proofCount : e.choiceCount), 0);
-    if (c.tags.length || !c.selectedScopedCats.includes("all") || !c.originTypes.includes("all") || c.mode === "sequential") {
+    if (c.tags.length || !c.selectedScopedCats.includes("all") || !c.originTypes.includes("all") || c.mode === "sequential" || c.mode === "random" && (c.onlyUnseen || c.skipMastered)) {
       try {
         const banks = await app2.ensureBanksLoaded(c.bankIds);
         if (!controls.isConnected || epoch !== launchEpoch || app2.view !== "home") return;
@@ -5131,6 +5146,18 @@
       p.examDurationMinutes = n;
       change();
     }))));
+    if (p.studyMode === "random") {
+      setup.append(row(
+        toggle("仅抽未做新题", p.randomOnlyUnseen, (v) => {
+          p.randomOnlyUnseen = v;
+          change();
+        }),
+        toggle("排除已做对/已掌握", p.randomSkipMastered, (v) => {
+          p.randomSkipMastered = v;
+          change();
+        })
+      ));
+    }
     if (p.studyMode === "sequential") {
       const opts = row(
         toggle("仅从未做题继续", p.sequentialOnlyUnseen, (v) => {

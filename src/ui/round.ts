@@ -3,6 +3,7 @@ import { computeFingerprint } from '../domain/fingerprint';
 import type { Bank, DisplayOption, PersistedSession, PersistedSessionItem, Question, QuizSession,
   SequentialCursors, SessionConfig, SessionItem, StatsMap } from '../types';
 import { buildExamPaper, sampleRandomQuestions, sampleSequentialQuestions, shuffleQuestionOptions } from '../domain/sampler';
+import { getMasteryStatus } from '../domain/spaced-repetition';
 
 export const modeNames = { random: '随机抽题', sequential: '顺序通关', exam: '模拟考场' };
 export const keyOf = (q: Question) => makeQuestionKey(q.bankId, q.id);
@@ -57,11 +58,23 @@ export function matches(q: Question, c: SessionConfig) {
 }
 
 // orderIndex is local to a bank. Never interleave two banks' question numbers.
-export function candidates(banks: Bank[], c: SessionConfig, stats: StatsMap, cursors: SequentialCursors) {
+export function candidates(banks: Bank[], c: SessionConfig, stats: StatsMap, cursors: SequentialCursors, now = Date.now()) {
   const sequential = c.mode === 'sequential';
   const pool = banks.flatMap(bank => {
     const filtered = bank.questions.filter(q => matches(q, c));
-    return sequential ? sampleSequentialQuestions(filtered, stats, c).questions : filtered;
+    if (sequential) return sampleSequentialQuestions(filtered, stats, { ...c, nowMs: now }).questions;
+    if (c.mode === 'random' && (c.onlyUnseen || c.skipMastered)) {
+      return filtered.filter(q => {
+        const rec = stats[keyOf(q)];
+        if (c.onlyUnseen && rec && rec.attempts > 0) return false;
+        if (c.skipMastered) {
+          const status = getMasteryStatus(rec, now);
+          if (status === 'mastered' || status === 'learning') return false;
+        }
+        return true;
+      });
+    }
+    return filtered;
   });
   if (!sequential) return pool;
   const rest = pool.filter(q => q.orderIndex >= (cursors[cursorKey(q.bankId, c)] ?? 0));

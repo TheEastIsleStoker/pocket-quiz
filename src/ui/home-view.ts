@@ -183,7 +183,8 @@ async function launchControls(app: AppState, entries: BankManifestEntry[], box: 
   const controls = el('div', 'stack');
   box.replaceChildren(controls);
   let total = entries.reduce((sum, e) => sum + (c.proofMode === 'mixed' ? e.totalCount : c.proofMode === 'only_proof' ? e.proofCount : e.choiceCount), 0);
-  if (c.tags.length || !c.selectedScopedCats.includes('all') || !c.originTypes.includes('all') || c.mode === 'sequential') {
+  if (c.tags.length || !c.selectedScopedCats.includes('all') || !c.originTypes.includes('all')
+    || c.mode === 'sequential' || (c.mode === 'random' && (c.onlyUnseen || c.skipMastered))) {
     try {
       const banks = await app.ensureBanksLoaded(c.bankIds);
       if (!controls.isConnected || epoch !== launchEpoch || app.view !== 'home') return;
@@ -267,6 +268,12 @@ export function homeView(app: AppState, root: HTMLElement) {
   setup.append(modeRow);
   if (p.studyMode === 'exam') setup.append(row(el('h3', '', '时长'), ...[30, 60, 90, 120].map(n =>
     chip(`${n} 分钟`, p.examDurationMinutes === n, () => { p.examDurationMinutes = n; change(); }))));
+  if (p.studyMode === 'random') {
+    setup.append(row(
+      toggle('仅抽未做新题', p.randomOnlyUnseen, v => { p.randomOnlyUnseen = v; change(); }),
+      toggle('排除已做对/已掌握', p.randomSkipMastered, v => { p.randomSkipMastered = v; change(); }),
+    ));
+  }
   if (p.studyMode === 'sequential') {
     const opts = row(toggle('仅从未做题继续', p.sequentialOnlyUnseen, v => { p.sequentialOnlyUnseen = v; change(); }),
       toggle('跳过已掌握', p.sequentialSkipMastered, v => { p.sequentialSkipMastered = v; change(); }));

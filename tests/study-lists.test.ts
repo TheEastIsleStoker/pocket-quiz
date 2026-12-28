@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Question } from '../src/types';
+import { createQuestionRecord } from '../src/types';
+import type { Bank, Question, SessionConfig } from '../src/types';
+import { preferences } from '../src/storage/validation';
 import { search } from '../src/ui/dom';
 import { flushNoteDrafts, noteEditor } from '../src/ui/question';
-import { keyOf } from '../src/ui/round';
+import { candidates, keyOf } from '../src/ui/round';
 import type { AppState } from '../src/ui/state';
 
 // Only the form events and attachment state matter here; no layout engine required.
@@ -73,5 +75,34 @@ describe('学习列表', () => {
     input.cancel();
     vi.advanceTimersByTime(200);
     expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it('随机抽题模式支持仅抽未做新题与排除已掌握，并持久化偏好设置', () => {
+    const now = 1_700_000_000_000;
+    const mk = (id: string, orderIndex: number): Question => ({
+      bankId: 'b', bankTitle: '测试库', id, orderIndex,
+      kind: 'choice', mode: 'single', originType: '选择题', category: 'C1', tags: [],
+      sourceRef: '', stem: id, options: [{ id: 'A', text: '1' }, { id: 'B', text: '2' }],
+      correctOptionIds: ['A'], explanation: '', fingerprint: id,
+    });
+    const bank = { bankId: 'b', questions: [mk('unseen', 0), mk('mastered', 1), mk('shaky', 2), mk('wrong', 3), mk('due', 4)] } as unknown as Bank;
+    const stats = {
+      'b::mastered': createQuestionRecord({ attempts: 1, rightCount: 1, rightStreak: 1, nextReviewAt: now + 86_400_000 }),
+      'b::shaky': createQuestionRecord({ attempts: 1, wrongStreak: 1, totalWrong: 1 }),
+      'b::wrong': createQuestionRecord({ attempts: 2, wrongStreak: 2, totalWrong: 2, inWrongBook: true }),
+      'b::due': createQuestionRecord({ attempts: 1, rightCount: 1, rightStreak: 1, nextReviewAt: now - 1000 }),
+    };
+    const baseCfg: SessionConfig = {
+      mode: 'random', bankIds: ['b'], selectedScopedCats: ['all'], originTypes: ['all'], tags: [],
+      tier: 'all', smartWeight: true, shuffleOptions: false, proofMode: 'no_proof',
+      skipMastered: false, onlyUnseen: false,
+    };
+
+    expect(candidates([bank], { ...baseCfg, onlyUnseen: true }, stats, {}, now).map(q => q.id)).toEqual(['unseen']);
+    expect(candidates([bank], { ...baseCfg, skipMastered: true }, stats, {}, now).map(q => q.id)).toEqual(['unseen', 'shaky', 'wrong', 'due']);
+
+    const saved = preferences({ randomOnlyUnseen: true, randomSkipMastered: true });
+    expect(saved.randomOnlyUnseen).toBe(true);
+    expect(saved.randomSkipMastered).toBe(true);
   });
 });
