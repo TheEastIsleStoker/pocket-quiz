@@ -1,0 +1,93 @@
+name: CI & Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build official bank manifest & chunks
+        run: npm run build:banks
+
+      - name: Verify generated bank artifacts match the commit
+        run: test -z "$(git status --porcelain -- banks/_manifest.js banks/_chunks banks/_catalog.js)"
+
+      - name: Build app bundle
+        run: npm run build:app
+
+  deploy:
+    name: deploy
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Rebuild official banks & app bundle
+        run: |
+          npm run build:banks
+          npm run build:app
+
+      - name: Assemble static site (exclude node_modules, src, tests, .git, scripts)
+        run: |
+          rm -rf _site
+          mkdir -p _site/banks
+          cp index.html _site/
+          cp -R assets _site/assets
+          rsync -a --exclude='/[lL][oO][cC][aA][lL]/' --exclude='/_local_*' \
+            --exclude='[bB][aA][cC][kK][uU][pP]/' --exclude='[bB][aA][cC][kK][uU][pP][sS]/' \
+            --exclude='.*' --exclude='*.[jJ][sS][oO][nN]' --exclude='/_catalog.js' banks/ _site/banks/
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

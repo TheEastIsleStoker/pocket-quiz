@@ -1,0 +1,29 @@
+{
+  "name": "pocket-quiz",
+  "version": "2.0.0",
+  "description": "便携式本地题库随机抽题、模拟考试与智能错题本系统（零依赖离线可用）",
+  "private": true,
+  "scripts": {
+    "start": "node scripts/local-server.mjs",
+    "build:banks": "node scripts/build-banks.mjs --official",
+    "build:banks:local": "node scripts/build-banks.mjs --local",
+    "build:banks:all": "node scripts/build-banks.mjs --all",
+    "build:app": "node scripts/build-app.mjs",
+    "build": "npm run build:banks && npm run build:app",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheEastIsleStoker/pocket-quiz.git"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "katex": "^0.19.4",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

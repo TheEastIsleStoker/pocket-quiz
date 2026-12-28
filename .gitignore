@@ -1,4 +1,51 @@
-# Temporary files
+# ==============================================================================
+# Pocket Quiz .gitignore
+# 设计原则：
+# 1. 官方题库（banks/**/*.json，除 banks/local/ 外）及其构建索引（_manifest.js、
+#    _chunks/）与前端离线打包产物（assets/app.bundle.js、assets/vendor/katex/）
+#    均保留在 Git 中，确保其他人 git pull 后无需安装 Node 即可直接双击 index.html。
+# 2. 其他用户的个人题库（banks/local/）、本地增量索引、学习存档备份与构建缓存
+#    全部忽略，确保其他人本地使用与加题永远不会和 git pull 产生冲突。
+# ==============================================================================
+
+# 依赖与构建/测试缓存
+node_modules/
+coverage/
+.vite/
+.cache/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# 个人学习存档与错题本导出备份（防止误提交或 pull 冲突）
+backups/
+刷题与错题本备份*.json
+*.pq-backup.json
+
+# 本地硬盘持久化进度文件（由「开始刷题」本地服务写入，个人数据绝不提交）
+data/*
+!data/README.txt
+data/.session.json
+data/.server.lock
+data/*.tmp
+data/*.prev
+data/*.corrupt.*
+data/*.future.*
+
+# 其他用户本地私有题库与本地叠加索引（不污染官方 _manifest.js，pull 零冲突）
+banks/local/*
+!banks/local/.gitkeep
+!banks/local/README.txt
+banks/_local_manifest.js
+banks/_local_chunks/
+
+# 临时文件与系统/编辑器产物
 *.tmp
+*.bak
 .DS_Store
 Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
