@@ -56,19 +56,23 @@ function overview(app: AppState, entries: BankManifestEntry[], now: number) {
   const values = { unseen: total, learning: 0, mastered: 0, shaky: 0, wrongbook: 0 };
   const labels = { unseen: '未做', learning: '学习中', mastered: '已掌握', shaky: '易错', wrongbook: '错题本' };
   let due = 0;
+  let done = 0;
   const dueBanks = new Set<string>();
   for (const [key, rec] of Object.entries(app.stats)) {
     if (isOrphanKey(key)) continue;
     const id = parseQuestionKey(key)?.bankId;
     if (!id || !selected.has(id)) continue;
+    if (rec.attempts > 0) done++;
     if (isDueForReview(rec, now)) { due++; dueBanks.add(id); }
     // Review due dates overlap mastery; show the underlying level in this bar.
     const level = getMasteryStatus(rec, 0);
     if (level !== 'unseen' && level !== 'due') { values.unseen--; values[level]++; }
   }
+  done = Math.min(total, done);
   values.unseen = Math.max(0, values.unseen);
   const bar = el('div', 'mastery');
   const legend = el('div', 'legend');
+  legend.append(row(el('i', 'done'), '已做', el('strong', '', String(done))));
   for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
     const segment = el('i', key);
     segment.style.flexGrow = String(values[key]);
@@ -79,7 +83,8 @@ function overview(app: AppState, entries: BankManifestEntry[], now: number) {
     const banks = await app.ensureBanksLoaded([...dueBanks]);
     if (review.isConnected && app.view === 'home') await app.drill(banks.flatMap(b => b.questions.filter(q => isDueForReview(app.stats[keyOf(q)], Date.now()))), '今日到期复习');
   }, 'primary', !due);
-  return el('section', 'panel', el('div', 'between', el('h2', '', '掌握概览'), muted(`已选 ${total} 题`)),
+  return el('section', 'panel', el('div', 'between', el('h2', '', '掌握概览'),
+    muted(`已做 ${done} / ${total} 题（${total ? percent(done / total) : '0%'}）`)),
     bar, legend, el('div', 'between due', el('strong', '', `今日待复习 · ${due} 题`), review));
 }
 

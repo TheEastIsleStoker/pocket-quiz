@@ -120,7 +120,7 @@ main.shell { padding-block: 1.65rem 4rem; gap: 1.25rem; }
 .legend { display: grid; grid-template-columns: 1fr 1fr; gap: .44rem 1.3rem; font-size: .86rem; }
 .legend strong { margin-left: auto; }
 .legend i { width: .58rem; height: .58rem; border-radius: 50%; }
-i.unseen { background: #b8c8d5; } i.mastered { background: #17a287; } i.learning { background: #638cdd; }
+i.done { background: var(--accent); } i.unseen { background: #b8c8d5; } i.mastered { background: #17a287; } i.learning { background: #638cdd; }
 i.shaky { background: #efa640; } i.wrongbook { background: #e76f68; }
 .due { background: var(--tint); color: var(--accent); padding: .8rem; margin-top: 1rem; border-radius: .72rem; font-size: .9rem; }
 .due button { font-size: .84rem; }
