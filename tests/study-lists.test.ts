@@ -4,6 +4,7 @@ import type { Bank, Question, SessionConfig } from '../src/types';
 import { preferences } from '../src/storage/validation';
 import { search } from '../src/ui/dom';
 import { flushNoteDrafts, noteEditor } from '../src/ui/question';
+import { summarizeTodayAttempts } from '../src/ui/browse-view';
 import { candidates, keyOf } from '../src/ui/round';
 import type { AppState } from '../src/ui/state';
 
@@ -104,5 +105,21 @@ describe('学习列表', () => {
     const saved = preferences({ randomOnlyUnseen: true, randomSkipMastered: true });
     expect(saved.randomOnlyUnseen).toBe(true);
     expect(saved.randomSkipMastered).toBe(true);
+  });
+
+  it('按本地日期汇总今日作答题目、次数与最近结果', () => {
+    const now = new Date(2026, 11, 30, 15, 30, 0).getTime();
+    const yesterday = new Date(2026, 11, 29, 23, 59, 0).getTime();
+    const morning = new Date(2026, 11, 30, 9, 0, 0).getTime();
+    const noon = new Date(2026, 11, 30, 12, 0, 0).getTime();
+    const summary = summarizeTodayAttempts([
+      { ts: yesterday, key: 'b::old', bankId: 'b', category: 'C1', tags: [], outcome: 'right' },
+      { ts: morning, key: 'b::q1', bankId: 'b', category: 'C1', tags: [], outcome: 'wrong' },
+      { ts: noon, key: 'b::q1', bankId: 'b', category: 'C1', tags: [], outcome: 'right' },
+      { ts: noon, key: 'b::q2', bankId: 'b', category: 'C1', tags: [], outcome: 'dont_know' },
+    ], now);
+    expect([...summary.keys()]).toEqual(['b::q1', 'b::q2']);
+    expect(summary.get('b::q1')).toEqual({ count: 2, lastTs: noon, lastOutcome: 'right', hasWrong: true });
+    expect(summary.get('b::q2')).toEqual({ count: 1, lastTs: noon, lastOutcome: 'dont_know', hasWrong: true });
   });
 });

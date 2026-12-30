@@ -84,6 +84,7 @@ export class AppState {
   log: AttemptLogEntry[] = [];
   cursors: SequentialCursors = Object.create(null);
   tags: string[] = [];
+  browseInitialLevel = '';
   session: Round | null = null;
   savedSession: Snapshot | null = null;
   view: View = 'home';
@@ -401,6 +402,11 @@ export class AppState {
     this.view = view;
     this.refresh();
     window.scrollTo(0, 0);
+  }
+
+  openBrowse(initialLevel = '') {
+    this.browseInitialLevel = initialLevel;
+    this.go('browse');
   }
 
   config(): SessionConfig {

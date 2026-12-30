@@ -43,11 +43,12 @@ function activity(app: AppState, now: number) {
   };
   const ring = el('div', 'ring', el('strong', '', `${today.goalPercent}%`));
   ring.style.setProperty('--filled', `${today.goalPercent}%`);
+  const viewToday = button('查看今日题目 →', () => app.openBrowse('today'), 'link', !today.count);
   return el('section', 'panel activity-panel',
     el('div', 'between', el('h2', '', '今日学习'), el('span', 'pill', `连续 ${computeStudyStreak(log, now)} 天`)),
     row(ring, el('div', 'goal', row(el('strong', '', String(today.count)), muted('/'), goal, muted('题')),
       muted(`${today.goalReached ? '目标已达成' : '每日目标'} · 正确率 ${today.count ? percent(today.accuracy) : '—'}`))),
-    el('h3', '', '近 14 天练习量'), bars);
+    el('div', 'between', el('h3', '', '近 14 天练习量'), viewToday), bars);
 }
 
 function overview(app: AppState, entries: BankManifestEntry[], now: number) {

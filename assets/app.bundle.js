@@ -3891,6 +3891,7 @@
       this.log = [];
       this.cursors = /* @__PURE__ */ Object.create(null);
       this.tags = [];
+      this.browseInitialLevel = "";
       this.session = null;
       this.savedSession = null;
       this.view = "home";
@@ -4209,6 +4210,10 @@
       this.view = view;
       this.refresh();
       window.scrollTo(0, 0);
+    }
+    openBrowse(initialLevel = "") {
+      this.browseInitialLevel = initialLevel;
+      this.go("browse");
     }
     config() {
       const p = this.prefs;
@@ -4862,6 +4867,7 @@
     };
     const ring = el("div", "ring", el("strong", "", `${today.goalPercent}%`));
     ring.style.setProperty("--filled", `${today.goalPercent}%`);
+    const viewToday = button("查看今日题目 →", () => app2.openBrowse("today"), "link", !today.count);
     return el(
       "section",
       "panel activity-panel",
@@ -4872,7 +4878,7 @@
         row(el("strong", "", String(today.count)), muted("/"), goal, muted("题")),
         muted(`${today.goalReached ? "目标已达成" : "每日目标"} · 正确率 ${today.count ? percent(today.accuracy) : "—"}`)
       )),
-      el("h3", "", "近 14 天练习量"),
+      el("div", "between", el("h3", "", "近 14 天练习量"), viewToday),
       bars
     );
   }
@@ -5677,8 +5683,52 @@
   }
 
   // src/ui/browse-view.ts
-  var levels = { unseen: "未做", learning: "学习中", mastered: "已掌握", shaky: "易错", wrongbook: "错题本", due: "待复习" };
+  var levels = {
+    today: "今日已完成",
+    today_wrong: "今日做错/不会",
+    done: "全部已做",
+    unseen: "未做",
+    learning: "学习中",
+    mastered: "已掌握",
+    shaky: "易错",
+    wrongbook: "错题本",
+    due: "待复习"
+  };
+  var masteryLabels = {
+    unseen: "未做",
+    learning: "学习中",
+    mastered: "已掌握",
+    shaky: "易错",
+    wrongbook: "错题本",
+    due: "待复习"
+  };
+  var outcomeLabels = { right: "今日答对", wrong: "今日答错", dont_know: "今日不会做" };
   var pageSize = 20;
+  function localDateKey(ts) {
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function summarizeTodayAttempts(log, now = Date.now()) {
+    const today = localDateKey(now);
+    const map = /* @__PURE__ */ new Map();
+    for (const entry of log) {
+      if (!entry || localDateKey(entry.ts) !== today) continue;
+      const prev = map.get(entry.key);
+      const isWrong = entry.outcome !== "right";
+      if (!prev) {
+        map.set(entry.key, { count: 1, lastTs: entry.ts, lastOutcome: entry.outcome, hasWrong: isWrong });
+      } else {
+        prev.count += 1;
+        if (isWrong) prev.hasWrong = true;
+        if (entry.ts >= prev.lastTs) {
+          prev.lastTs = entry.ts;
+          prev.lastOutcome = entry.outcome;
+        }
+      }
+    }
+    return map;
+  }
   async function browseView(app2, root2, signal) {
     const banks = await app2.ensureBanksLoaded([...app2.entries.keys()]);
     if (signal.aborted) return;
@@ -5687,7 +5737,9 @@
     const results = el("div", "stack");
     const actions = el("div", "between");
     const scopes = row();
-    let bank = "", chapter = "", tag = "", kind = "", level = "", keyword = "";
+    let bank = "", chapter = "", tag = "", kind = "", keyword = "";
+    let level = app2.browseInitialLevel;
+    app2.browseInitialLevel = "";
     let page = 1;
     const expanded = /* @__PURE__ */ new Set();
     let matches2 = [];
@@ -5700,8 +5752,9 @@
     function start(sequential2) {
       query.flush();
       if (!matches2.length) return;
-      if (sequential2) app2.drill(matches2, "检索 · 顺序刷题", "sequential");
-      else app2.drill(matches2, "检索 · 随机刷题");
+      const title = level === "today" ? "今日已完成重练" : level === "today_wrong" ? "今日错题重练" : sequential2 ? "检索 · 顺序刷题" : "检索 · 随机刷题";
+      if (sequential2) app2.drill(matches2, title, "sequential");
+      else app2.drill(matches2, title);
     }
     const count2 = muted("");
     const sequential = button("顺序刷题", () => start(true));
@@ -5732,24 +5785,54 @@
     }
     function render2() {
       const now = Date.now();
+      const todayKey = localDateKey(now);
+      const todayMap = summarizeTodayAttempts(app2.log, now);
       matches2 = questions.filter((q) => {
         if (bank && q.bankId !== bank || chapter && chapterOf(q) !== chapter || tag && !q.tags.includes(tag)) return false;
         if (kind && kind !== q.kind && kind !== q.mode) return false;
-        const rec = app2.stats[keyOf(q)];
-        if (level === "due" ? !isDueForReview(rec, now) : level && getMasteryStatus(rec, 0) !== level) return false;
+        const key = keyOf(q);
+        const rec = app2.stats[key];
+        const todayInfo = todayMap.get(key);
+        if (level === "today") {
+          const practicedToday = Boolean(todayInfo) || Boolean(rec && rec.attempts > 0 && rec.lastPracticedAt > 0) && localDateKey(rec.lastPracticedAt) === todayKey;
+          if (!practicedToday) return false;
+        } else if (level === "today_wrong") {
+          if (!todayInfo || !todayInfo.hasWrong) return false;
+        } else if (level === "done") {
+          if (!rec || rec.attempts <= 0) return false;
+        } else if (level === "due" ? !isDueForReview(rec, now) : level && getMasteryStatus(rec, 0) !== level) {
+          return false;
+        }
         return matchesKeyword(q, keyword, rec?.note);
       });
+      if (level === "today" || level === "today_wrong") {
+        matches2.sort((a, b) => {
+          const ka = keyOf(a), kb = keyOf(b);
+          const ta = todayMap.get(ka)?.lastTs ?? app2.stats[ka]?.lastPracticedAt ?? 0;
+          const tb = todayMap.get(kb)?.lastTs ?? app2.stats[kb]?.lastPracticedAt ?? 0;
+          return tb - ta;
+        });
+      }
       count2.textContent = `共 ${matches2.length} 题 · 按当前筛选结果开始`;
       sequential.disabled = random.disabled = !matches2.length;
       const pages = Math.ceil(matches2.length / pageSize);
       page = Math.min(page, pages || 1);
       results.replaceChildren();
-      if (!matches2.length) results.append(el("div", "panel empty", "没有匹配的题目，请调整筛选。"));
+      if (!matches2.length) {
+        results.append(el("div", "panel empty", level === "today" ? "今天还没有已完成的题目，去刷几道再来查看吧。" : "没有匹配的题目，请调整筛选。"));
+      }
       const start2 = (page - 1) * pageSize;
       matches2.slice(start2, start2 + pageSize).forEach((q, index) => {
         const key = keyOf(q);
         const rec = app2.stats[key];
-        const status = el("span", "pill", levels[getMasteryStatus(rec, 0)] + (isDueForReview(rec, now) ? " · 待复习" : ""));
+        const todayInfo = todayMap.get(key);
+        const statusText = (r) => {
+          const base = masteryLabels[getMasteryStatus(r, 0)] + (isDueForReview(r, now) ? " · 待复习" : "");
+          if (!todayInfo) return base;
+          const times = todayInfo.count > 1 ? ` ×${todayInfo.count}` : "";
+          return `${outcomeLabels[todayInfo.lastOutcome]}${times} · ${base}`;
+        };
+        const status = el("span", "pill", statusText(rec));
         const answer = el("div");
         const expand = button("", () => {
           if (expanded.has(key)) expanded.delete(key);
@@ -5767,13 +5850,13 @@
         const bookmark = button(rec?.inWrongBook ? "已在错题本" : "加入错题本", () => {
           if (query.flush() && !matches2.includes(q)) return;
           app2.addWrong(q);
-          if (level || !bookmark.isConnected) {
+          if (level && level !== "today" && level !== "today_wrong" && level !== "done" || !bookmark.isConnected) {
             render2();
             const links = results.querySelectorAll("button[aria-expanded]");
             (links[Math.min(index, links.length - 1)] ?? query).focus();
           } else {
             const updated = app2.stats[key];
-            status.textContent = levels[getMasteryStatus(updated, 0)] + (isDueForReview(updated, Date.now()) ? " · 待复习" : "");
+            status.textContent = statusText(updated);
             bookmark.textContent = "已在错题本";
             bookmark.disabled = true;
             expand.focus({ preventScroll: true });
