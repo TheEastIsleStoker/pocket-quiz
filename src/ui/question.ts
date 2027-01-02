@@ -1,5 +1,5 @@
 import type { DisplayOption, Question } from '../types';
-import { renderImageGallery, renderRichText, renderStructuredExplanation } from '../renderer/math-engine';
+import { renderChoiceExplanation, renderImageGallery, renderRichText } from '../renderer/math-engine';
 import type { AppState } from './state';
 import { button, el, muted, row } from './dom';
 import { displayOptions, keyOf } from './round';
@@ -30,7 +30,7 @@ export function stem(q: Question, number: number) {
 export function matchesKeyword(q: Question, keyword: string, note = '') {
   if (!keyword) return true;
   const fields = [q.id, q.stem, q.category, q.sourceRef, ...q.tags, note];
-  if (q.kind === 'choice') fields.push(q.explanation, ...q.options.map(o => o.text));
+  if (q.kind === 'choice') fields.push(q.solution ?? '', q.explanation, ...q.options.map(o => o.text));
   else fields.push(q.keyIdea, ...q.proofSteps, ...q.checkPoints);
   return fields.some(text => text.toLowerCase().includes(keyword));
 }
@@ -60,7 +60,7 @@ export function explanation(q: Question, options = displayOptions(q)) {
   if (q.kind === 'choice') {
     const answer = options.filter(o => q.correctOptionIds.includes(o.origId)).map(o => o.displayKey);
     const body = el('div', 'solution');
-    renderStructuredExplanation(body, q.explanation);
+    renderChoiceExplanation(body, { solution: q.solution, explanation: q.explanation });
     panel.append(el('strong', 'answer', `正确答案：${answer.join('、')}`), body);
   } else {
     if (q.keyIdea) panel.append(el('h3', '', '关键思路'), rich(q.keyIdea));

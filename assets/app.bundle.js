@@ -85,6 +85,9 @@
       nextReviewAt: 0,
       intervalDays: 0,
       easeFactor: DEFAULT_EASE_FACTOR,
+      isFavorite: false,
+      favoritedAt: 0,
+      manualMastered: false,
       note: "",
       fingerprint: void 0,
       ...init
@@ -132,6 +135,7 @@
       next.wrongStreak = record2.wrongStreak + 1;
       next.rightStreak = 0;
       next.wbRightStreak = 0;
+      next.manualMastered = false;
       next.intervalDays = 1;
       next.easeFactor = Math.max(MIN_EASE_FACTOR, +(ease - 0.2).toFixed(2));
       next.nextReviewAt = nowMs + SHORT_REVIEW_MS;
@@ -145,7 +149,9 @@
     return { record: next, previous, graduatedThisTurn, autoAddedThisTurn };
   }
   function isDueForReview(rec, nowMs) {
-    if (!rec || rec.attempts <= 0) return false;
+    if (!rec) return false;
+    if (rec.manualMastered && !rec.inWrongBook) return false;
+    if (rec.attempts <= 0) return false;
     if (rec.nextReviewAt > 0 && rec.nextReviewAt <= nowMs) return true;
     if (rec.inWrongBook && nowMs - rec.lastPracticedAt >= SHORT_REVIEW_MS) return true;
     return false;
@@ -153,6 +159,7 @@
   function getMasteryStatus(rec, nowMs) {
     if (!rec) return "unseen";
     if (rec.inWrongBook) return "wrongbook";
+    if (rec.manualMastered) return "mastered";
     if (rec.attempts <= 0) return "unseen";
     if (isDueForReview(rec, nowMs)) return "due";
     if (rec.wrongStreak >= 1) return "shaky";
@@ -1116,6 +1123,7 @@
       const rawCorrect = pickAnswerSource(rawQ.correctOptionIds, rawQ.answer);
       const correctOptionIds = parseCorrectOptionIds(rawCorrect, options, context);
       const mode = rawQ.mode === "multiple" || correctOptionIds.length > 1 ? "multiple" : "single";
+      const solution = toStr(rawQ.solution).trim();
       const explanation2 = toStr(rawQ.explanation).trim();
       const question = {
         id: qId,
@@ -1131,6 +1139,7 @@
         stem: stem2,
         options,
         correctOptionIds,
+        ...solution ? { solution } : {},
         explanation: explanation2,
         ...images ? { images } : {},
         ...explanationImages ? { explanationImages } : {}
@@ -1219,6 +1228,16 @@
   function inspectBankQuality(bank) {
     const warnings = [];
     const questions = bank?.questions ?? [];
+    function checkBraces(id, label, text) {
+      const { balanced, openCount, closeCount } = validateLatexBraces(text);
+      if (!balanced) {
+        warnings.push(warning(
+          "unbalanced_braces",
+          `题目 ${id} ${label} LaTeX 花括号不平衡（左 ${openCount} / 右 ${closeCount}）`,
+          id
+        ));
+      }
+    }
     let choiceCount = 0;
     let proofCount = 0;
     const stemCounts = /* @__PURE__ */ new Map();
@@ -1237,14 +1256,16 @@
         warnings.push(warning("empty_stem", `题目 ${q.id} 题干为空`, q.id, "error"));
       }
       if (q.kind === "choice") {
-        const explanation2 = toStr(q.explanation);
-        if (explanation2) {
+        const solution = toStr(q.solution).trim();
+        const explanation2 = toStr(q.explanation).trim();
+        if (solution || explanation2) {
           for (const word of FORBIDDEN_JUMP_WORDS) {
-            if (explanation2.includes(word)) {
+            const inSolution = solution.includes(word);
+            if (inSolution || explanation2.includes(word)) {
               warnings.push(
                 warning(
                   "forbidden_jump_word",
-                  `题目 ${q.id} 解析中出现跳步词「${word}」，缺少推导过程`,
+                  `题目 ${q.id} ${inSolution ? "标准解答" : "解析"}中出现跳步词「${word}」，缺少推导过程`,
                   q.id
                 )
               );
@@ -1254,26 +1275,9 @@
         } else {
           warnings.push(warning("missing_explanation", `题目 ${q.id} 缺少解析`, q.id));
         }
-        const stemBrace = validateLatexBraces(q.stem ?? "");
-        if (!stemBrace.balanced) {
-          warnings.push(
-            warning(
-              "unbalanced_braces",
-              `题目 ${q.id} 题干 LaTeX 花括号不平衡（左 ${stemBrace.openCount} / 右 ${stemBrace.closeCount}）`,
-              q.id
-            )
-          );
-        }
-        const explBrace = validateLatexBraces(explanation2);
-        if (explanation2 && !explBrace.balanced) {
-          warnings.push(
-            warning(
-              "unbalanced_braces",
-              `题目 ${q.id} 解析 LaTeX 花括号不平衡（左 ${explBrace.openCount} / 右 ${explBrace.closeCount}）`,
-              q.id
-            )
-          );
-        }
+        checkBraces(q.id, "题干", q.stem ?? "");
+        if (solution) checkBraces(q.id, "标准解答", solution);
+        if (explanation2) checkBraces(q.id, "解析", explanation2);
         if (!q.correctOptionIds || !q.correctOptionIds.length) {
           warnings.push(
             warning("missing_correct_answer", `题目 ${q.id} 没有正确答案`, q.id, "error")
@@ -1539,7 +1543,11 @@
   function mergeRecord(a, b) {
     const useB = b.lastPracticedAt > a.lastPracticedAt || b.lastPracticedAt === a.lastPracticedAt && b.attempts > a.attempts;
     const merged = useB ? { ...a, ...b } : { ...b, ...a };
-    for (const key of ["attempts", "rightCount", "totalWrong", "graduatedCount"]) merged[key] = Math.max(a[key], b[key]);
+    for (const key of ["attempts", "rightCount", "totalWrong", "graduatedCount", "favoritedAt"]) merged[key] = Math.max(a[key] || 0, b[key] || 0);
+    merged.isFavorite = Boolean(a.isFavorite || b.isFavorite);
+    if (a.lastPracticedAt === b.lastPracticedAt && a.attempts === b.attempts) {
+      merged.manualMastered = Boolean(a.manualMastered && !a.inWrongBook || b.manualMastered && !b.inWrongBook);
+    }
     const separator = "\n\n---\n\n";
     merged.note = [...new Set([...a.note.split(separator), ...b.note.split(separator)].filter(Boolean))].join(separator);
     return merged;
@@ -1920,6 +1928,8 @@
     const result = createQuestionRecord({
       ...raw,
       inWrongBook: raw.inWrongBook === true,
+      isFavorite: raw.isFavorite === true,
+      manualMastered: raw.manualMastered === true,
       wrongReason: raw.wrongReason === "manual" ? "manual" : raw.wrongReason === "auto" || raw.inWrongBook ? "auto" : "",
       note: String(raw.note ?? ""),
       fingerprint: typeof raw.fingerprint === "string" ? raw.fingerprint : void 0
@@ -1936,7 +1946,8 @@
       "lastPracticedAt",
       "nextReviewAt",
       "intervalDays",
-      "easeFactor"
+      "easeFactor",
+      "favoritedAt"
     ]) {
       if (raw[key] === void 0) continue;
       const n = Number(raw[key]);
@@ -2661,6 +2672,7 @@
   function computeQuestionWeight(rec, nowMs) {
     if (!rec) return WEIGHT_UNSEEN;
     if (rec.inWrongBook) return WEIGHT_PRIORITY;
+    if (rec.manualMastered) return WEIGHT_MASTERED;
     if (isDueForReview(rec, nowMs)) return WEIGHT_PRIORITY;
     if (rec.attempts === 0) return WEIGHT_UNSEEN;
     if (rec.wrongStreak >= 1) return WEIGHT_SHAKY;
@@ -3174,6 +3186,55 @@
     }
     if (plainStart < text.length) appendPlainWithBold(container, text.slice(plainStart));
   }
+  function appendRichBlocks(container, text) {
+    let lineStart = 0;
+    let paragraphStart = -1;
+    let list;
+    let display;
+    function flushParagraph(end) {
+      if (paragraphStart < 0) return;
+      const paragraph = document.createElement("div");
+      paragraph.className = "exp-para";
+      appendRichContent(paragraph, text.slice(paragraphStart, end).trim());
+      container.appendChild(paragraph);
+      paragraphStart = -1;
+    }
+    function finishLine(end) {
+      const line = text.slice(lineStart, end).trim();
+      if (line.startsWith("- ") || line.startsWith("• ")) {
+        flushParagraph(lineStart);
+        if (!list) {
+          list = document.createElement("ul");
+          list.className = "exp-list";
+          container.appendChild(list);
+        }
+        const item = document.createElement("li");
+        item.className = "exp-list-item";
+        appendRichContent(item, line.slice(2));
+        list.appendChild(item);
+        return;
+      }
+      list = void 0;
+      if (!line) {
+        flushParagraph(lineStart);
+      } else if (display && display.end - display.start === line.length) {
+        flushParagraph(lineStart);
+        appendRichContent(container, line);
+      } else if (paragraphStart < 0) {
+        paragraphStart = lineStart;
+      }
+    }
+    for (const token of scanRichText(text)) {
+      if (token.kind === "display") display = token;
+      if (token.kind === "newline") {
+        finishLine(token.start);
+        lineStart = token.end;
+        display = void 0;
+      }
+    }
+    finishLine(text.length);
+    flushParagraph(text.length);
+  }
   function renderRichText(el2, text) {
     el2.textContent = "";
     appendRichContent(el2, String(text ?? ""));
@@ -3204,7 +3265,65 @@
     if (buffer.length > 0) result.push(buffer.join("\n"));
     return result;
   }
-  function renderStructuredExplanation(el2, raw) {
+  var STEP_SUBLINE_MIN_LENGTH = 95;
+  var SUBLINE_MIN_PIECE_LENGTH = 12;
+  function splitStepSublines(line) {
+    if (line.includes("\n") || line.length <= STEP_SUBLINE_MIN_LENGTH) return [line];
+    const protectedRanges = [];
+    for (const token of scanRichText(line)) {
+      if (token.kind === "code" || token.kind === "inline" || token.kind === "display") {
+        protectedRanges.push([token.start, token.end]);
+      }
+    }
+    const boldRegex = /\*\*([^*]+)\*\*/g;
+    for (let match = boldRegex.exec(line); match !== null; match = boldRegex.exec(line)) {
+      protectedRanges.push([match.index, match.index + match[0].length]);
+    }
+    const clauses = [];
+    let start = 0;
+    for (let i = 0; i < line.length; i += 1) {
+      if (line[i] !== "；") continue;
+      if (protectedRanges.some(([from, to]) => i >= from && i < to)) continue;
+      clauses.push(line.slice(start, i + 1));
+      start = i + 1;
+    }
+    if (start < line.length) clauses.push(line.slice(start));
+    if (clauses.length < 2) return [line];
+    const merged = [];
+    for (const clause of clauses) {
+      const previous = merged[merged.length - 1];
+      if (previous !== void 0 && clause.trim().length < SUBLINE_MIN_PIECE_LENGTH) {
+        merged[merged.length - 1] = previous + clause;
+      } else {
+        merged.push(clause);
+      }
+    }
+    if (merged.length > 1 && merged[0].trim().length < SUBLINE_MIN_PIECE_LENGTH) {
+      merged[1] = merged[0] + merged[1];
+      merged.shift();
+    }
+    if (merged.length < 2 || merged.some((clause) => clause.trim().length < SUBLINE_MIN_PIECE_LENGTH)) {
+      return [line];
+    }
+    return merged;
+  }
+  function appendStepItem(container, stepLine) {
+    const sItem = document.createElement("div");
+    sItem.className = "exp-step-item";
+    const clauses = splitStepSublines(stepLine);
+    if (clauses.length < 2) {
+      appendRichContent(sItem, stepLine);
+    } else {
+      for (const clause of clauses) {
+        const subline = document.createElement("div");
+        subline.className = "exp-subline";
+        appendRichContent(subline, clause);
+        sItem.appendChild(subline);
+      }
+    }
+    container.appendChild(sItem);
+  }
+  function renderStructuredExplanation(el2, raw, { collapsePitfall = true } = {}) {
     el2.textContent = "";
     const text = String(raw ?? "").replace(/\r\n/g, "\n").trim();
     if (!text) {
@@ -3225,14 +3344,15 @@
       lastPos = token.end;
     }
     if (lastPos === 0) {
+      if (!collapsePitfall) {
+        appendRichBlocks(el2, text);
+        return;
+      }
       const paragraphs = splitStepsPreservingDisplayMath(text);
       for (const paragraph of paragraphs) {
         const line = paragraph.trim();
         if (!line) continue;
-        const pEl = document.createElement("div");
-        pEl.className = "exp-step-item";
-        appendRichContent(pEl, line);
-        el2.appendChild(pEl);
+        appendStepItem(el2, line);
       }
       return;
     }
@@ -3243,14 +3363,19 @@
       let labelText = "📝 详细过程";
       if (sec.tag === "破题" || sec.tag === "思路") {
         typeClass = "idea";
-        labelText = "💡 破题思路";
+        labelText = sec.tag === "思路" ? "💡 思路点拨" : "💡 破题思路";
       } else if (sec.tag === "避坑" || sec.tag === "易错") {
         typeClass = "pitfall";
-        labelText = "⚠️ 易错避坑";
+        labelText = sec.tag === "易错" ? "⚠️ 易错点" : collapsePitfall ? "⚠️ 易错避坑（点击查看）" : "⚠️ 易错避坑";
       }
-      const block = document.createElement("div");
+      const collapsible = typeClass === "pitfall" && collapsePitfall;
+      const block = document.createElement(collapsible ? "details" : "div");
       block.className = `exp-section exp-section-${typeClass}`;
-      const badge = document.createElement("div");
+      if (collapsible) {
+        block.className += " exp-pitfall-toggle";
+        block.open = false;
+      }
+      const badge = document.createElement(collapsible ? "summary" : "div");
       badge.className = "exp-section-label";
       badge.textContent = labelText;
       block.appendChild(badge);
@@ -3259,17 +3384,37 @@
       if (typeClass === "steps") {
         const stepLines = splitStepsPreservingDisplayMath(sec.body);
         for (const stepLine of stepLines) {
-          const sItem = document.createElement("div");
-          sItem.className = "exp-step-item";
-          appendRichContent(sItem, stepLine);
-          bodyWrap.appendChild(sItem);
+          appendStepItem(bodyWrap, stepLine);
         }
       } else {
-        appendRichContent(bodyWrap, sec.body);
+        appendRichBlocks(bodyWrap, sec.body);
       }
       block.appendChild(bodyWrap);
       el2.appendChild(block);
     }
+  }
+  function renderChoiceExplanation(el2, content) {
+    const solution = content.solution?.trim();
+    if (!solution) return renderStructuredExplanation(el2, content.explanation ?? "");
+    el2.textContent = "";
+    const standard = document.createElement("div");
+    standard.className = "exp-standard-solution";
+    appendRichBlocks(standard, solution);
+    el2.appendChild(standard);
+    const explanation2 = content.explanation?.trim();
+    if (!explanation2) return;
+    const details = document.createElement("details");
+    details.className = "exp-detail-toggle";
+    details.open = false;
+    const summary = document.createElement("summary");
+    summary.className = "exp-detail-summary";
+    summary.textContent = "💡 思路点拨与易错分析";
+    details.appendChild(summary);
+    const body = document.createElement("div");
+    body.className = "exp-detail-body";
+    renderStructuredExplanation(body, explanation2, { collapsePitfall: false });
+    details.appendChild(body);
+    el2.appendChild(details);
   }
   function safeImageSrc(value) {
     if (typeof value !== "string") return null;
@@ -3437,7 +3582,7 @@
   function matchesKeyword(q, keyword, note = "") {
     if (!keyword) return true;
     const fields2 = [q.id, q.stem, q.category, q.sourceRef, ...q.tags, note];
-    if (q.kind === "choice") fields2.push(q.explanation, ...q.options.map((o) => o.text));
+    if (q.kind === "choice") fields2.push(q.solution ?? "", q.explanation, ...q.options.map((o) => o.text));
     else fields2.push(q.keyIdea, ...q.proofSteps, ...q.checkPoints);
     return fields2.some((text) => text.toLowerCase().includes(keyword));
   }
@@ -3465,7 +3610,7 @@
     if (q.kind === "choice") {
       const answer = options.filter((o) => q.correctOptionIds.includes(o.origId)).map((o) => o.displayKey);
       const body = el("div", "solution");
-      renderStructuredExplanation(body, q.explanation);
+      renderChoiceExplanation(body, { solution: q.solution, explanation: q.explanation });
       panel.append(el("strong", "answer", `正确答案：${answer.join("、")}`), body);
     } else {
       if (q.keyIdea) panel.append(el("h3", "", "关键思路"), rich(q.keyIdea));
@@ -3871,6 +4016,9 @@
   }
   function isOrphanKey(key) {
     return !!parseQuestionKey(key)?.questionId.startsWith("~orphan:");
+  }
+  function withoutWrongBook(record2) {
+    return { ...record2, inWrongBook: false, wrongReason: "", addedAt: 0, wrongStreak: 0, wbRightStreak: 0 };
   }
   var AppState = class {
     constructor(refresh, updateHeader2, env) {
@@ -4414,8 +4562,11 @@
     }
     offerUndo(message, changes) {
       toast(message, () => {
+        let restored = 0;
         for (const { key, record: record2, previous, sessionId } of changes) {
           if (this.stats[key] !== record2 || record2.inWrongBook) continue;
+          restored++;
+          if (!sessionId) record2.manualMastered = previous.manualMastered;
           const { inWrongBook, wrongReason, addedAt, wrongStreak, wbRightStreak, graduatedCount } = previous;
           Object.assign(record2, { inWrongBook, wrongReason, addedAt, wrongStreak, wbRightStreak, graduatedCount });
           const active = this.session;
@@ -4424,6 +4575,7 @@
             if (item) item.graduatedThisTurn = false;
           }
         }
+        if (restored === 0) return;
         void this.persist(this.storage.saveStats(this.stats));
         if (this.session && !this.session.finished) void this.saveSession();
         this.refresh();
@@ -4431,23 +4583,39 @@
     }
     addWrong(q) {
       const record2 = this.record(q);
-      this.stats[keyOf(q)] = { ...record2, inWrongBook: true, wrongReason: "manual", addedAt: Date.now(), wbRightStreak: 0 };
+      this.stats[keyOf(q)] = { ...record2, manualMastered: false, inWrongBook: true, wrongReason: "manual", addedAt: Date.now(), wbRightStreak: 0 };
       void this.persist(this.storage.saveStats(this.stats));
       this.updateHeader();
+    }
+    toggleFavorite(q) {
+      const record2 = this.record(q);
+      const next = !record2.isFavorite;
+      record2.isFavorite = next;
+      record2.favoritedAt = next ? Date.now() : 0;
+      void this.persist(this.storage.saveStats(this.stats));
+      this.updateHeader();
+      return next;
+    }
+    toggleMastered(q) {
+      const key = keyOf(q);
+      const previous = this.record(q);
+      const wasMastered = getMasteryStatus(previous, Date.now()) === "mastered";
+      const next = previous.inWrongBook ? withoutWrongBook(previous) : { ...previous };
+      next.manualMastered = !wasMastered;
+      if (wasMastered && next.rightStreak >= 3) next.rightStreak = 0;
+      this.stats[key] = next;
+      this.statsRevision++;
+      void this.persist(this.storage.saveStats(this.stats));
+      this.updateHeader();
+      if (previous.inWrongBook) this.offerUndo("已标为已掌握并移出错题本", [{ previous, record: next, key }]);
+      return !wasMastered;
     }
     removeWrong(keys, undo = true) {
       const changes = [];
       for (const key of keys) {
         const previous = this.stats[key];
         if (!previous?.inWrongBook) continue;
-        const record2 = {
-          ...previous,
-          inWrongBook: false,
-          wrongReason: "",
-          addedAt: 0,
-          wrongStreak: 0,
-          wbRightStreak: 0
-        };
+        const record2 = withoutWrongBook(previous);
         this.stats[key] = record2;
         if (undo) changes.push({ previous, record: record2, key });
       }
@@ -4889,9 +5057,11 @@
     const labels2 = { unseen: "未做", learning: "学习中", mastered: "已掌握", shaky: "易错", wrongbook: "错题本" };
     let due = 0;
     let done = 0;
+    let favorites = 0;
     const dueBanks = /* @__PURE__ */ new Set();
     for (const [key, rec] of Object.entries(app2.stats)) {
       if (isOrphanKey(key)) continue;
+      if (rec.isFavorite) favorites++;
       const id = parseQuestionKey(key)?.bankId;
       if (!id || !selected.has(id)) continue;
       if (rec.attempts > 0) done++;
@@ -4931,7 +5101,13 @@
       ),
       bar,
       legend,
-      el("div", "between due", el("strong", "", `今日待复习 · ${due} 题`), review)
+      el("div", "between due", el("strong", "", `今日待复习 · ${due} 题`), review),
+      el(
+        "div",
+        "between due favorite",
+        el("strong", "", `⭐ 收藏夹 · ${favorites} 题`),
+        button("查看收藏 →", () => app2.openBrowse("favorite"), "", !favorites)
+      )
     );
   }
   async function diagnostics(app2, node, entries) {
@@ -5491,6 +5667,14 @@
       item.flagged = !item.flagged;
       repaint();
     }
+    function favorite() {
+      app2.toggleFavorite(q);
+      repaint();
+    }
+    function master() {
+      app2.toggleMastered(q);
+      repaint();
+    }
     function bookmark() {
       if (app2.stats[key]?.inWrongBook) app2.removeWrong([key]);
       else app2.addWrong(q);
@@ -5508,13 +5692,22 @@
     }, testing ? "primary" : ""));
     const title = review ? `${s.title} · 答案回顾` : exam && selfCheck ? "交卷后 · 证明自评" : s.title;
     root2.append(el("div", "between quiz-heading", row(el("h1", "", title), ...testing ? [timer] : []), tools2));
+    const rec = app2.stats[key];
+    const actions = row();
+    if (!selfCheck) {
+      const star = chip(rec?.isFavorite ? "★ 已收藏" : "☆ 收藏", !!rec?.isFavorite, favorite);
+      star.classList.add("favorite");
+      actions.append(star);
+      if (!testing) {
+        const mastered = getMasteryStatus(rec, Date.now()) === "mastered";
+        const mastery = chip(mastered ? "✓ 已掌握（取消）" : "✓ 标为已掌握", mastered, master);
+        mastery.classList.add("mastered");
+        actions.append(mastery);
+      }
+      actions.append(button(rec?.inWrongBook ? "移出错题本" : "加入错题本", bookmark, "link"));
+    }
     card.append(
-      el(
-        "div",
-        "between",
-        muted(`${q.bankTitle} · ${q.id} ${q.sourceRef}`),
-        button(app2.stats[key]?.inWrongBook ? "移出错题本" : "加入错题本", bookmark, "link")
-      ),
+      el("div", "between", muted(`${q.bankTitle} · ${q.id} ${q.sourceRef}`), actions),
       stem(q, index + 1),
       padSlot
     );
@@ -5547,16 +5740,16 @@
       }
     }
     if (!selfCheck) {
-      const actions = row();
+      const actions2 = row();
       if (!testing && canPick && q.kind === "choice") {
-        actions.append(button("不会做（看答案）", skip));
-        if (q.mode === "multiple") actions.append(button("确认提交", submitChoices, "primary", !item.selectedOrigIds.length));
+        actions2.append(button("不会做（看答案）", skip));
+        if (q.mode === "multiple") actions2.append(button("确认提交", submitChoices, "primary", !item.selectedOrigIds.length));
       }
       card.append(el(
         "div",
         "between divider",
         button("← 上一题", () => move(index - 1), "", !index),
-        actions,
+        actions2,
         last ? button(finishLabel, () => {
           void finish();
         }, "primary") : button("下一题 →", () => move(index + 1), "primary")
@@ -5587,9 +5780,10 @@
         void app2.savePrefs();
         repaint();
       }));
-      aside.append(muted("A–H / 1–8 选择 · H 不会做 · S 错题本 · F 标记 · ← → 翻题 · Enter 提交多选或下一题。字母与选项冲突时用 Shift + H / F 执行操作。"));
+      aside.append(muted(`A–H / 1–8 选择 · H 不会做 · S 错题本 · V 收藏${testing ? "" : " · M 已掌握"} · F 标记 · ← → 翻题 · Enter 提交多选或下一题。字母与选项冲突时用 Shift + H / F 执行操作。`));
     } else aside.append(muted("请逐项核对证明过程后再继续。"));
     root2.append(el("div", "layout quiz-layout", card, aside));
+    if (selfCheck) return;
     document.addEventListener("keydown", (e) => {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || document.querySelector("dialog[open]") || document.activeElement?.matches("input,textarea,select,[contenteditable]")) return;
       if (e.key === "Enter" && document.activeElement?.matches("button:focus-visible")) return;
@@ -5598,6 +5792,8 @@
       if (opt && canPick && !(e.shiftKey && (k === "H" || k === "F"))) pick(opt.origId);
       else if (k === "H") skip();
       else if (k === "S") bookmark();
+      else if (k === "V") favorite();
+      else if (k === "M" && !testing) master();
       else if (k === "F") flag();
       else if (e.key === "ArrowLeft") move(index - 1);
       else if (e.key === "Enter" && canPick && !testing && q.mode === "multiple") submitChoices();
@@ -5684,6 +5880,7 @@
 
   // src/ui/browse-view.ts
   var levels = {
+    favorite: "⭐ 收藏夹",
     today: "今日已完成",
     today_wrong: "今日做错/不会",
     done: "全部已做",
@@ -5752,7 +5949,7 @@
     function start(sequential2) {
       query.flush();
       if (!matches2.length) return;
-      const title = level === "today" ? "今日已完成重练" : level === "today_wrong" ? "今日错题重练" : sequential2 ? "检索 · 顺序刷题" : "检索 · 随机刷题";
+      const title = level === "favorite" ? "收藏夹重练" : level === "today" ? "今日已完成重练" : level === "today_wrong" ? "今日错题重练" : sequential2 ? "检索 · 顺序刷题" : "检索 · 随机刷题";
       if (sequential2) app2.drill(matches2, title, "sequential");
       else app2.drill(matches2, title);
     }
@@ -5793,7 +5990,9 @@
         const key = keyOf(q);
         const rec = app2.stats[key];
         const todayInfo = todayMap.get(key);
-        if (level === "today") {
+        if (level === "favorite") {
+          if (!rec?.isFavorite) return false;
+        } else if (level === "today") {
           const practicedToday = Boolean(todayInfo) || Boolean(rec && rec.attempts > 0 && rec.lastPracticedAt > 0) && localDateKey(rec.lastPracticedAt) === todayKey;
           if (!practicedToday) return false;
         } else if (level === "today_wrong") {
@@ -5805,7 +6004,9 @@
         }
         return matchesKeyword(q, keyword, rec?.note);
       });
-      if (level === "today" || level === "today_wrong") {
+      if (level === "favorite") {
+        matches2.sort((a, b) => (app2.stats[keyOf(b)]?.favoritedAt ?? 0) - (app2.stats[keyOf(a)]?.favoritedAt ?? 0));
+      } else if (level === "today" || level === "today_wrong") {
         matches2.sort((a, b) => {
           const ka = keyOf(a), kb = keyOf(b);
           const ta = todayMap.get(ka)?.lastTs ?? app2.stats[ka]?.lastPracticedAt ?? 0;
@@ -5819,20 +6020,13 @@
       page = Math.min(page, pages || 1);
       results.replaceChildren();
       if (!matches2.length) {
-        results.append(el("div", "panel empty", level === "today" ? "今天还没有已完成的题目，去刷几道再来查看吧。" : "没有匹配的题目，请调整筛选。"));
+        results.append(el("div", "panel empty", level === "favorite" ? "收藏夹还是空的，做题或浏览时点「☆ 收藏」即可收藏经典好题。" : level === "today" ? "今天还没有已完成的题目，去刷几道再来查看吧。" : "没有匹配的题目，请调整筛选。"));
       }
       const start2 = (page - 1) * pageSize;
       matches2.slice(start2, start2 + pageSize).forEach((q, index) => {
         const key = keyOf(q);
-        const rec = app2.stats[key];
+        const status = el("span", "pill");
         const todayInfo = todayMap.get(key);
-        const statusText = (r) => {
-          const base = masteryLabels[getMasteryStatus(r, 0)] + (isDueForReview(r, now) ? " · 待复习" : "");
-          if (!todayInfo) return base;
-          const times = todayInfo.count > 1 ? ` ×${todayInfo.count}` : "";
-          return `${outcomeLabels[todayInfo.lastOutcome]}${times} · ${base}`;
-        };
-        const status = el("span", "pill", statusText(rec));
         const answer = el("div");
         const expand = button("", () => {
           if (expanded.has(key)) expanded.delete(key);
@@ -5847,21 +6041,42 @@
           expand.setAttribute("aria-expanded", String(open));
         }
         updateAnswer();
-        const bookmark = button(rec?.inWrongBook ? "已在错题本" : "加入错题本", () => {
+        const favorite = button("", () => change("favorite"), "chip favorite");
+        const mastery = button("", () => change("mastery"), "chip mastered");
+        const bookmark = button("", () => change("wrongbook"));
+        function updateStatus() {
+          const rec = app2.stats[key];
+          const state = getMasteryStatus(rec, 0);
+          const currentTime = Date.now();
+          const mastered = getMasteryStatus(rec, currentTime) === "mastered";
+          const times = todayInfo && todayInfo.count > 1 ? ` ×${todayInfo.count}` : "";
+          const today = todayInfo ? `${outcomeLabels[todayInfo.lastOutcome]}${times} · ` : "";
+          status.textContent = (rec?.isFavorite ? "⭐ " : "") + today + masteryLabels[state] + (isDueForReview(rec, currentTime) ? " · 待复习" : "");
+          status.classList.toggle("mastered", mastered);
+          status.classList.toggle("favorite", !!rec?.isFavorite);
+          favorite.textContent = rec?.isFavorite ? "★ 已收藏" : "☆ 收藏";
+          favorite.setAttribute("aria-pressed", String(!!rec?.isFavorite));
+          mastery.textContent = mastered ? "取消掌握" : "✓ 标为已掌握";
+          mastery.setAttribute("aria-pressed", String(mastered));
+          bookmark.textContent = rec?.inWrongBook ? "已在错题本" : "加入错题本";
+          bookmark.disabled = !!rec?.inWrongBook;
+        }
+        function change(action) {
           if (query.flush() && !matches2.includes(q)) return;
-          app2.addWrong(q);
-          if (level && level !== "today" && level !== "today_wrong" && level !== "done" || !bookmark.isConnected) {
+          if (action === "favorite") app2.toggleFavorite(q);
+          else if (action === "mastery") app2.toggleMastered(q);
+          else app2.addWrong(q);
+          const refilter = action === "favorite" ? level === "favorite" : level in masteryLabels;
+          if (refilter || !bookmark.isConnected) {
             render2();
             const links = results.querySelectorAll("button[aria-expanded]");
             (links[Math.min(index, links.length - 1)] ?? query).focus();
           } else {
-            const updated = app2.stats[key];
-            status.textContent = statusText(updated);
-            bookmark.textContent = "已在错题本";
-            bookmark.disabled = true;
-            expand.focus({ preventScroll: true });
+            updateStatus();
+            if (action === "wrongbook") expand.focus({ preventScroll: true });
           }
-        }, "", rec?.inWrongBook);
+        }
+        updateStatus();
         results.append(el(
           "article",
           "panel stack",
@@ -5873,7 +6088,7 @@
           ),
           stem(q, start2 + index + 1),
           choices2(q, displayOptions(q), [], false),
-          el("div", "between", expand, bookmark),
+          el("div", "between", expand, row(favorite, mastery, bookmark)),
           answer
         ));
       });
@@ -6013,6 +6228,9 @@
       if (activePrint !== job) return;
       target.className = template;
       target.replaceChildren(sheet);
+      target.querySelectorAll("details.exp-pitfall-toggle, details.exp-detail-toggle").forEach((item) => {
+        item.open = true;
+      });
       document.body.classList.add("pq-printing");
       window.addEventListener("afterprint", cleanup, { once: true });
       window.print();
@@ -6172,6 +6390,21 @@
           updateSelection();
         });
         checks.set(key, check.querySelector("input"));
+        const favorite = chip(rec.isFavorite ? "★ 已收藏" : "☆ 收藏", rec.isFavorite, () => {
+          const active = app2.toggleFavorite(q);
+          favorite.textContent = active ? "★ 已收藏" : "☆ 收藏";
+          favorite.setAttribute("aria-pressed", String(active));
+        });
+        favorite.classList.add("favorite");
+        function remove(master) {
+          refreshActions();
+          if (!checks.has(key)) return;
+          if (master) app2.toggleMastered(q);
+          else app2.removeWrong([key]);
+          render2();
+          const inputs = results.querySelectorAll("input");
+          (inputs[Math.min(i, inputs.length - 1)] ?? query).focus();
+        }
         results.append(el(
           "article",
           "panel stack",
@@ -6183,14 +6416,11 @@
               muted(`${q.bankTitle} · ${q.id} · ${rec.wrongReason === "manual" ? "手动" : "自动"}入本 · 错 ${rec.totalWrong} 次`),
               el("span", "pill", `再连对 ${2 - rec.wbRightStreak} 次毕业`)
             ),
-            button("移出错题本", () => {
-              refreshActions();
-              if (!checks.has(key)) return;
-              app2.removeWrong([key]);
-              render2();
-              const inputs = results.querySelectorAll("input");
-              (inputs[Math.min(i, inputs.length - 1)] ?? query).focus();
-            }, "link danger")
+            row(
+              favorite,
+              button("✓ 标为已掌握", () => remove(true), "chip"),
+              button("移出错题本", () => remove(false), "link danger")
+            )
           ),
           stem(q, start + i + 1),
           selfTest(q, prefs.wbRevealAll, tests),

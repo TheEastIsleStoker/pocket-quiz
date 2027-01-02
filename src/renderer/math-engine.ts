@@ -280,6 +280,60 @@ function appendRichContent(container: HTMLElement, text: string): void {
   if (plainStart < text.length) appendPlainWithBold(container, text.slice(plainStart));
 }
 
+/** 只在扫描器识别出的外层换行处分段，保留公式和代码内的空行。 */
+export function appendRichBlocks(container: HTMLElement, text: string): void {
+  let lineStart = 0;
+  let paragraphStart = -1;
+  let list: HTMLUListElement | undefined;
+  let display: RichToken | undefined;
+
+  function flushParagraph(end: number) {
+    if (paragraphStart < 0) return;
+    const paragraph = document.createElement('div');
+    paragraph.className = 'exp-para';
+    appendRichContent(paragraph, text.slice(paragraphStart, end).trim());
+    container.appendChild(paragraph);
+    paragraphStart = -1;
+  }
+
+  function finishLine(end: number) {
+    const line = text.slice(lineStart, end).trim();
+    if (line.startsWith('- ') || line.startsWith('• ')) {
+      flushParagraph(lineStart);
+      if (!list) {
+        list = document.createElement('ul');
+        list.className = 'exp-list';
+        container.appendChild(list);
+      }
+      const item = document.createElement('li');
+      item.className = 'exp-list-item';
+      appendRichContent(item, line.slice(2));
+      list.appendChild(item);
+      return;
+    }
+    list = undefined;
+    if (!line) {
+      flushParagraph(lineStart);
+    } else if (display && display.end - display.start === line.length) {
+      flushParagraph(lineStart);
+      appendRichContent(container, line);
+    } else if (paragraphStart < 0) {
+      paragraphStart = lineStart;
+    }
+  }
+
+  for (const token of scanRichText(text)) {
+    if (token.kind === 'display') display = token;
+    if (token.kind === 'newline') {
+      finishLine(token.start);
+      lineStart = token.end;
+      display = undefined;
+    }
+  }
+  finishLine(text.length);
+  flushParagraph(text.length);
+}
+
 /**
  * 渲染富文本：支持 **粗体**、`行内代码`、$行内公式$、$$块公式$$、\$ 转义与换行。
  */
@@ -320,10 +374,93 @@ function splitStepsPreservingDisplayMath(bodyText: string): string[] {
   return result;
 }
 
+/** 单行步骤超过该长度才考虑按中文分号拆成子行，短句保持原样。 */
+const STEP_SUBLINE_MIN_LENGTH = 95;
+
+/** 子行最少字符数：拆出的分句过短就并回相邻分句，避免出现没有信息量的碎行。 */
+const SUBLINE_MIN_PIECE_LENGTH = 12;
+
+/**
+ * 把超长的单行步骤按中文分号 `；` 拆成若干子行。
+ *
+ * 只在公式（$...$ / $$...$$）、行内代码和 `**粗体**` 之外的分号处断开，绝不劈开定界符；
+ * 分句过短时并回相邻分句。返回单元素数组表示不需要拆分。
+ */
+function splitStepSublines(line: string): string[] {
+  if (line.includes('\n') || line.length <= STEP_SUBLINE_MIN_LENGTH) return [line];
+
+  const protectedRanges: Array<[number, number]> = [];
+  for (const token of scanRichText(line)) {
+    if (token.kind === 'code' || token.kind === 'inline' || token.kind === 'display') {
+      protectedRanges.push([token.start, token.end]);
+    }
+  }
+  // 与 appendPlainWithBold 同一套规则：粗体内的分号不得把 `**...**` 劈进两个子行。
+  const boldRegex = /\*\*([^*]+)\*\*/g;
+  for (let match = boldRegex.exec(line); match !== null; match = boldRegex.exec(line)) {
+    protectedRanges.push([match.index, match.index + match[0].length]);
+  }
+
+  // 分号留在上一分句末尾：不丢字，渲染结果与原文逐字一致。
+  const clauses: string[] = [];
+  let start = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] !== '；') continue;
+    if (protectedRanges.some(([from, to]) => i >= from && i < to)) continue;
+    clauses.push(line.slice(start, i + 1));
+    start = i + 1;
+  }
+  if (start < line.length) clauses.push(line.slice(start));
+  if (clauses.length < 2) return [line];
+
+  const merged: string[] = [];
+  for (const clause of clauses) {
+    const previous = merged[merged.length - 1];
+    if (previous !== undefined && clause.trim().length < SUBLINE_MIN_PIECE_LENGTH) {
+      merged[merged.length - 1] = previous + clause;
+    } else {
+      merged.push(clause);
+    }
+  }
+  // 首句过短时并入下一句，保证每个子行都能独立读懂。
+  if (merged.length > 1 && merged[0].trim().length < SUBLINE_MIN_PIECE_LENGTH) {
+    merged[1] = merged[0] + merged[1];
+    merged.shift();
+  }
+  if (merged.length < 2 || merged.some(clause => clause.trim().length < SUBLINE_MIN_PIECE_LENGTH)) {
+    return [line];
+  }
+  return merged;
+}
+
+/**
+ * 渲染一个步骤条目：超长单行按分号拆成 `div.exp-subline` 子行，否则整行渲染。
+ */
+function appendStepItem(container: HTMLElement, stepLine: string): void {
+  const sItem = document.createElement('div');
+  sItem.className = 'exp-step-item';
+  const clauses = splitStepSublines(stepLine);
+  if (clauses.length < 2) {
+    appendRichContent(sItem, stepLine);
+  } else {
+    for (const clause of clauses) {
+      const subline = document.createElement('div');
+      subline.className = 'exp-subline';
+      appendRichContent(subline, clause);
+      sItem.appendChild(subline);
+    }
+  }
+  container.appendChild(sItem);
+}
+
 /**
  * 渲染结构化答案解析：按 【破题】/【思路】/【步骤】/【解析】/【避坑】/【易错】 切分区块。
  */
-export function renderStructuredExplanation(el: HTMLElement, raw: string): void {
+export function renderStructuredExplanation(
+  el: HTMLElement,
+  raw: string,
+  { collapsePitfall = true }: { collapsePitfall?: boolean } = {}
+): void {
   el.textContent = '';
   const text = String(raw ?? '').replace(/\r\n/g, '\n').trim();
 
@@ -348,14 +485,17 @@ export function renderStructuredExplanation(el: HTMLElement, raw: string): void 
 
   // 无标记：按行渲染成普通条目
   if (lastPos === 0) {
+    // 双层解析（collapsePitfall=false）里的无标记分析按富文本块渲染：
+    // 段落与 `- ` / `• ` 列项成段成列表，不会退化成带字面 `- ` 的步骤行。
+    if (!collapsePitfall) {
+      appendRichBlocks(el, text);
+      return;
+    }
     const paragraphs = splitStepsPreservingDisplayMath(text);
     for (const paragraph of paragraphs) {
       const line = paragraph.trim();
       if (!line) continue;
-      const pEl = document.createElement('div');
-      pEl.className = 'exp-step-item';
-      appendRichContent(pEl, line);
-      el.appendChild(pEl);
+      appendStepItem(el, line);
     }
     return;
   }
@@ -369,16 +509,21 @@ export function renderStructuredExplanation(el: HTMLElement, raw: string): void 
 
     if (sec.tag === '破题' || sec.tag === '思路') {
       typeClass = 'idea';
-      labelText = '💡 破题思路';
+      labelText = sec.tag === '思路' ? '💡 思路点拨' : '💡 破题思路';
     } else if (sec.tag === '避坑' || sec.tag === '易错') {
       typeClass = 'pitfall';
-      labelText = '⚠️ 易错避坑';
+      labelText = sec.tag === '易错' ? '⚠️ 易错点' : collapsePitfall ? '⚠️ 易错避坑（点击查看）' : '⚠️ 易错避坑';
     }
 
-    const block = document.createElement('div');
+    const collapsible = typeClass === 'pitfall' && collapsePitfall;
+    const block = document.createElement(collapsible ? 'details' : 'div');
     block.className = `exp-section exp-section-${typeClass}`;
+    if (collapsible) {
+      block.className += ' exp-pitfall-toggle';
+      (block as HTMLDetailsElement).open = false;
+    }
 
-    const badge = document.createElement('div');
+    const badge = document.createElement(collapsible ? 'summary' : 'div');
     badge.className = 'exp-section-label';
     badge.textContent = labelText;
     block.appendChild(badge);
@@ -390,18 +535,44 @@ export function renderStructuredExplanation(el: HTMLElement, raw: string): void 
       // 步骤区块：①②③ 等各占一行
       const stepLines = splitStepsPreservingDisplayMath(sec.body);
       for (const stepLine of stepLines) {
-        const sItem = document.createElement('div');
-        sItem.className = 'exp-step-item';
-        appendRichContent(sItem, stepLine);
-        bodyWrap.appendChild(sItem);
+        appendStepItem(bodyWrap, stepLine);
       }
     } else {
-      appendRichContent(bodyWrap, sec.body);
+      appendRichBlocks(bodyWrap, sec.body);
     }
 
     block.appendChild(bodyWrap);
     el.appendChild(block);
   }
+}
+
+export function renderChoiceExplanation(
+  el: HTMLElement,
+  content: { solution?: string; explanation?: string }
+): void {
+  const solution = content.solution?.trim();
+  if (!solution) return renderStructuredExplanation(el, content.explanation ?? '');
+
+  el.textContent = '';
+  const standard = document.createElement('div');
+  standard.className = 'exp-standard-solution';
+  appendRichBlocks(standard, solution);
+  el.appendChild(standard);
+
+  const explanation = content.explanation?.trim();
+  if (!explanation) return;
+  const details = document.createElement('details');
+  details.className = 'exp-detail-toggle';
+  details.open = false;
+  const summary = document.createElement('summary');
+  summary.className = 'exp-detail-summary';
+  summary.textContent = '💡 思路点拨与易错分析';
+  details.appendChild(summary);
+  const body = document.createElement('div');
+  body.className = 'exp-detail-body';
+  renderStructuredExplanation(body, explanation, { collapsePitfall: false });
+  details.appendChild(body);
+  el.appendChild(details);
 }
 
 /** 离线配图仅允许相对 index.html 的本地栅格图片，或完整的栅格图 Base64 数据。 */

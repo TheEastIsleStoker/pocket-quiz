@@ -83,11 +83,12 @@ export function applyAttempt(
     next.easeFactor = Math.min(MAX_EASE_FACTOR, +(ease + 0.08).toFixed(2));
     next.nextReviewAt = nowMs + next.intervalDays * DAY_MS;
   } else {
-    // 'wrong' 与 'dont_know' 同等对待
+    // 'wrong' 与 'dont_know' 同等对待：清除手动掌握状态，重新进入复习与错题跟踪
     next.totalWrong = record.totalWrong + 1;
     next.wrongStreak = record.wrongStreak + 1;
     next.rightStreak = 0;
     next.wbRightStreak = 0;
+    next.manualMastered = false;
 
     next.intervalDays = 1;
     next.easeFactor = Math.max(MIN_EASE_FACTOR, +(ease - 0.2).toFixed(2));
@@ -113,7 +114,9 @@ export function applyAttempt(
  * - 从未作答的题永远不判为到期。
  */
 export function isDueForReview(rec: QuestionRecord, nowMs: number): boolean {
-  if (!rec || rec.attempts <= 0) return false;
+  if (!rec) return false;
+  if (rec.manualMastered && !rec.inWrongBook) return false;
+  if (rec.attempts <= 0) return false;
   if (rec.nextReviewAt > 0 && rec.nextReviewAt <= nowMs) return true;
   if (rec.inWrongBook && nowMs - rec.lastPracticedAt >= SHORT_REVIEW_MS) return true;
   return false;
@@ -122,7 +125,7 @@ export function isDueForReview(rec: QuestionRecord, nowMs: number): boolean {
 /**
  * 判定一道题的掌握状态。
  *
- * 判定优先级固定：unseen → wrongbook → due → shaky → mastered → learning。
+ * 判定优先级固定：unseen → wrongbook → manualMastered → due → shaky → mastered → learning。
  */
 export function getMasteryStatus(
   rec: QuestionRecord | undefined,
@@ -130,6 +133,7 @@ export function getMasteryStatus(
 ): MasteryStatus {
   if (!rec) return 'unseen';
   if (rec.inWrongBook) return 'wrongbook';
+  if (rec.manualMastered) return 'mastered';
   if (rec.attempts <= 0) return 'unseen';
   if (isDueForReview(rec, nowMs)) return 'due';
   if (rec.wrongStreak >= 1) return 'shaky';

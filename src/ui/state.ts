@@ -6,7 +6,7 @@ import { createStorageAdapter } from '../storage/storage-adapter';
 import type { BackupContents, CommittedAttempt, StorageAdapter, StorageEnv } from '../storage/storage-adapter';
 import { disambiguateDuplicateBanks, normalizeAndValidateBank } from '../domain/bank-normalizer';
 import { reconcileBankStats, computeFingerprint } from '../domain/fingerprint';
-import { applyAttempt } from '../domain/spaced-repetition';
+import { applyAttempt, getMasteryStatus } from '../domain/spaced-repetition';
 import { judgeChoiceQuestion, judgeProofQuestion } from '../domain/judge';
 import { candidates, cursorKey, deadlineOf, displayOptions, draw, keyOf, modeNames, newItem, snapshot } from './round';
 import type { Round, Snapshot } from './round';
@@ -55,6 +55,10 @@ export function isOrphanKey(key: string) {
 
 type View = 'home' | 'browse' | 'wrongbook' | 'quiz' | 'summary' | 'review';
 type BookChange = { record: QuestionRecord; previous: QuestionRecord; key: string; sessionId?: string };
+
+function withoutWrongBook(record: QuestionRecord): QuestionRecord {
+  return { ...record, inWrongBook: false, wrongReason: '', addedAt: 0, wrongStreak: 0, wbRightStreak: 0 };
+}
 
 interface Expectation {
   fileName: string;
@@ -583,9 +587,12 @@ export class AppState {
 
   private offerUndo(message: string, changes: BookChange[]) {
     toast(message, () => {
+      let restored = 0;
       for (const { key, record, previous, sessionId } of changes) {
         if (this.stats[key] !== record || record.inWrongBook) continue;
-        // Undo membership only, never an answer, its schedule, or a newer note.
+        restored++;
+        // Keep an automatic graduation's answer and new schedule, and any newer notes or favorites.
+        if (!sessionId) record.manualMastered = previous.manualMastered;
         const { inWrongBook, wrongReason, addedAt, wrongStreak, wbRightStreak, graduatedCount } = previous;
         Object.assign(record, { inWrongBook, wrongReason, addedAt, wrongStreak, wbRightStreak, graduatedCount });
         const active = this.session;
@@ -594,6 +601,7 @@ export class AppState {
           if (item) item.graduatedThisTurn = false;
         }
       }
+      if (restored === 0) return;
       void this.persist(this.storage.saveStats(this.stats));
       if (this.session && !this.session.finished) void this.saveSession();
       this.refresh();
@@ -602,9 +610,34 @@ export class AppState {
 
   addWrong(q: Question) {
     const record = this.record(q);
-    this.stats[keyOf(q)] = { ...record, inWrongBook: true, wrongReason: 'manual', addedAt: Date.now(), wbRightStreak: 0 };
+    this.stats[keyOf(q)] = { ...record, manualMastered: false, inWrongBook: true, wrongReason: 'manual', addedAt: Date.now(), wbRightStreak: 0 };
     void this.persist(this.storage.saveStats(this.stats));
     this.updateHeader();
+  }
+
+  toggleFavorite(q: Question): boolean {
+    const record = this.record(q);
+    const next = !record.isFavorite;
+    record.isFavorite = next;
+    record.favoritedAt = next ? Date.now() : 0;
+    void this.persist(this.storage.saveStats(this.stats));
+    this.updateHeader();
+    return next;
+  }
+
+  toggleMastered(q: Question): boolean {
+    const key = keyOf(q);
+    const previous = this.record(q);
+    const wasMastered = getMasteryStatus(previous, Date.now()) === 'mastered';
+    const next = previous.inWrongBook ? withoutWrongBook(previous) : { ...previous };
+    next.manualMastered = !wasMastered;
+    if (wasMastered && next.rightStreak >= 3) next.rightStreak = 0;
+    this.stats[key] = next;
+    this.statsRevision++;
+    void this.persist(this.storage.saveStats(this.stats));
+    this.updateHeader();
+    if (previous.inWrongBook) this.offerUndo('已标为已掌握并移出错题本', [{ previous, record: next, key }]);
+    return !wasMastered;
   }
 
   removeWrong(keys: string[], undo = true) {
@@ -612,8 +645,7 @@ export class AppState {
     for (const key of keys) {
       const previous = this.stats[key];
       if (!previous?.inWrongBook) continue;
-      const record: QuestionRecord = { ...previous, inWrongBook: false, wrongReason: '', addedAt: 0,
-        wrongStreak: 0, wbRightStreak: 0 };
+      const record = withoutWrongBook(previous);
       this.stats[key] = record;
       if (undo) changes.push({ previous, record, key });
     }

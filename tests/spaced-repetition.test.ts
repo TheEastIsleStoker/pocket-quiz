@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { applyAttempt, getMasteryStatus, isDueForReview } from '../src/domain/spaced-repetition';
+import { computeQuestionWeight, WEIGHT_MASTERED } from '../src/domain/sampler';
 import { createQuestionRecord, DAY_MS, MIN_EASE_FACTOR, SHORT_REVIEW_MS } from '../src/types';
-import type { AttemptResult, QuestionRecord } from '../src/types';
+import type { AttemptResult, Question, QuestionRecord } from '../src/types';
+import { AppState } from '../src/ui/state';
 
 const NOW = 1_700_000_000_000;
 
@@ -10,6 +12,52 @@ const NOW = 1_700_000_000_000;
 function rec(init: Partial<QuestionRecord> = {}): QuestionRecord {
   return createQuestionRecord(init);
 }
+
+describe('手动掌握与收藏', () => {
+  it.each([0, 2])('手动掌握覆盖未做和到期状态（已做 %i 次）', attempts => {
+    const record = rec({ attempts, manualMastered: true, nextReviewAt: NOW - 1 });
+    expect(getMasteryStatus(record, NOW)).toBe('mastered');
+    expect(isDueForReview(record, NOW)).toBe(false);
+    expect(computeQuestionWeight(record, NOW)).toBe(WEIGHT_MASTERED);
+  });
+
+  it.each([
+    { status: 'shaky', wrongStreak: 1, rightStreak: 0, nextReviewAt: NOW + DAY_MS },
+    { status: 'due', wrongStreak: 0, rightStreak: 3, nextReviewAt: NOW - 1 },
+  ])('取消手动掌握后恢复 $status 题的复习计划和连续错误次数', ({ status, wrongStreak, rightStreak, nextReviewAt }) => {
+    const app = new AppState(vi.fn(), vi.fn(), { localStorage: null, indexedDB: null });
+    const q: Question = { id: 'q1', bankId: 'bank', bankTitle: '数学', orderIndex: 0, kind: 'choice', mode: 'single',
+      originType: '选择题', category: 'c', tags: [], sourceRef: '', stem: '1 + 1 = ?',
+      options: [{ id: 'A', text: '2' }, { id: 'B', text: '3' }], correctOptionIds: ['A'], explanation: '' };
+    const key = 'bank::q1';
+    app.stats[key] = rec({ attempts: 3, rightCount: rightStreak, wrongStreak, rightStreak, nextReviewAt });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      expect(app.toggleMastered(q)).toBe(true);
+      expect(isDueForReview(app.stats[key], nextReviewAt)).toBe(false);
+      expect(app.toggleMastered(q)).toBe(false);
+      expect(app.stats[key]).toMatchObject({ nextReviewAt, wrongStreak });
+      expect(getMasteryStatus(app.stats[key], NOW)).toBe(status);
+      expect(isDueForReview(app.stats[key], nextReviewAt)).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(['wrong', 'dont_know'] as const)('%s 取消手动掌握，入本和毕业均保留收藏', outcome => {
+    const favorite = { isFavorite: true, favoritedAt: NOW - 100 };
+    const before = rec({ ...favorite, manualMastered: true });
+    const first = applyAttempt(before, outcome, NOW).record;
+    expect(first).toMatchObject({ ...favorite, manualMastered: false });
+    const added = applyAttempt(first, outcome, NOW + 1);
+    expect(added.autoAddedThisTurn).toBe(true);
+    expect(added.record).toMatchObject(favorite);
+    const right = applyAttempt(added.record, 'right', NOW + 2).record;
+    const graduated = applyAttempt(right, 'right', NOW + 3);
+    expect(graduated.graduatedThisTurn).toBe(true);
+    expect(graduated.record).toMatchObject(favorite);
+  });
+});
 
 describe('applyAttempt — 通用行为', () => {
   it('不修改入参，返回新对象，并保留修改前的深拷贝快照', () => {

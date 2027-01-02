@@ -61,6 +61,7 @@ export function computeQuestionWeight(
 ): number {
   if (!rec) return WEIGHT_UNSEEN;
   if (rec.inWrongBook) return WEIGHT_PRIORITY;
+  if (rec.manualMastered) return WEIGHT_MASTERED;
   if (isDueForReview(rec, nowMs)) return WEIGHT_PRIORITY;
   if (rec.attempts === 0) return WEIGHT_UNSEEN;
   if (rec.wrongStreak >= 1) return WEIGHT_SHAKY;

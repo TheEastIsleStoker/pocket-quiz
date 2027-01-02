@@ -406,6 +406,36 @@ describe('备份校验、覆盖与合并', () => {
     expect((await adapter.loadExtraBanks()).map(b => b.bankId)).toEqual(['import:new']);
   });
 
+  it('合并未作答题时同时保留本地收藏和备份的手动掌握', async () => {
+    const adapter = createStorageAdapter({ localStorage: null, indexedDB: null });
+    await adapter.saveStats({ 'bank::q1': createQuestionRecord({ isFavorite: true, favoritedAt: 100 }) });
+    const incoming = backup({ stats: { 'bank::q1': createQuestionRecord({ manualMastered: true }) }, attemptLog: [] });
+    expect((await adapter.importBackup(incoming, { mode: 'merge' })).ok).toBe(true);
+    expect((await adapter.loadStats())['bank::q1']).toMatchObject({
+      attempts: 0, lastPracticedAt: 0, isFavorite: true, favoritedAt: 100, manualMastered: true,
+    });
+  });
+
+  it('合并取双方收藏的并集和最新收藏时间，不按作答时间覆盖', async () => {
+    const adapter = createStorageAdapter({ localStorage: null, indexedDB: null });
+    await adapter.saveStats({
+      'bank::local': createQuestionRecord({ isFavorite: true, favoritedAt: 100 }),
+      'bank::remote': createQuestionRecord({ lastPracticedAt: 400 }),
+      'bank::both': createQuestionRecord({ isFavorite: true, favoritedAt: 300 }),
+    });
+    const incoming = backup({ stats: {
+      'bank::local': createQuestionRecord({ lastPracticedAt: 400 }),
+      'bank::remote': createQuestionRecord({ isFavorite: true, favoritedAt: 200 }),
+      'bank::both': createQuestionRecord({ isFavorite: true, favoritedAt: 150, lastPracticedAt: 400 }),
+    } });
+    expect((await adapter.importBackup(incoming, { mode: 'merge' })).ok).toBe(true);
+    expect(await adapter.loadStats()).toMatchObject({
+      'bank::local': { isFavorite: true, favoritedAt: 100 },
+      'bank::remote': { isFavorite: true, favoritedAt: 200 },
+      'bank::both': { isFavorite: true, favoritedAt: 300 },
+    });
+  });
+
   it('merge 取最新记录与最大值、拼接笔记、去重流水、保留本地偏好和会话', async () => {
     const adapter = createStorageAdapter({ localStorage: null, indexedDB: null });
     const localSession = session('live');

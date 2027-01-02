@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { renderMathToHtml, renderStructuredExplanation, safeImageSrc } from '../src/renderer/math-engine';
+import {
+  appendRichBlocks, renderChoiceExplanation, renderMathToHtml, renderStructuredExplanation, safeImageSrc
+} from '../src/renderer/math-engine';
 
 type MutableGlobal = { window?: unknown };
 
@@ -140,28 +142,120 @@ describe('safeImageSrc', () => {
 });
 
 // Node 环境下只记录公开渲染入口输出的元素和文本，不依赖浏览器布局。
-function explanation(raw: string) {
-  class Element {
-    className = '';
-    textContent = '';
-    children: Element[] = [];
-    appendChild(child: Element) { this.children.push(child); }
-    text(): string { return this.textContent + this.children.map(child => child.text()).join(''); }
-  }
+class FakeElement {
+  className = '';
+  textContent = '';
+  open?: boolean;
+  children: FakeElement[] = [];
+  constructor(public tagName: string) {}
+  appendChild(child: FakeElement) { this.children.push(child); }
+  text(): string { return this.textContent + this.children.map(child => child.text()).join(''); }
+}
+
+function renderNodes(render: (root: HTMLElement) => void): FakeElement[] {
   vi.stubGlobal('document', {
-    createElement: () => new Element(),
-    createTextNode: (textContent: string) => Object.assign(new Element(), { textContent })
+    createElement: (tagName: string) => new FakeElement(tagName),
+    createTextNode: (textContent: string) => Object.assign(new FakeElement('#text'), { textContent })
   });
   const root = document.createElement('div');
-  renderStructuredExplanation(root, raw);
-  const nodes: Element[] = [];
-  const visit = (node: Element) => {
+  render(root);
+  const nodes: FakeElement[] = [];
+  const visit = (node: FakeElement) => {
     nodes.push(node);
     node.children.forEach(visit);
   };
-  visit(root as unknown as Element);
+  visit(root as unknown as FakeElement);
+  return nodes;
+}
+
+function renderExplanation(raw: string): FakeElement[] {
+  return renderNodes(root => renderStructuredExplanation(root, raw));
+}
+
+function explanation(raw: string) {
+  const nodes = renderExplanation(raw);
   return (name: string) => nodes.filter(node => node.className.split(' ').includes(name)).map(node => node.text());
 }
+
+describe('appendRichBlocks', () => {
+  it('空行分段，连续项目共用列表，保留单换行、富文本和原始 HTML 字面量', () => {
+    const [root] = renderNodes(el => appendRichBlocks(el,
+      '甲\n乙\n\n\n**丙**\n- $x$\n• `- 条目`\n<img src=x>\n\n- 末项'));
+    expect(root.children.map(node => node.className)).toEqual([
+      'exp-para', 'exp-para', 'exp-list', 'exp-para', 'exp-list'
+    ]);
+    const [first, second, list, last] = root.children;
+    expect(first.children.map(node => node.tagName)).toEqual(['#text', 'br', '#text']);
+    expect(second.children[0].tagName).toBe('strong');
+    expect(list.tagName).toBe('ul');
+    expect(list.children.map(node => [node.tagName, node.className, node.children[0].className, node.text()]))
+      .toEqual([['li', 'exp-list-item', 'math-inline-wrap', 'x'], ['li', 'exp-list-item', 'inline-code', '- 条目']]);
+    expect(last.children[0]).toMatchObject({ tagName: '#text', textContent: '<img src=x>' });
+  });
+
+  it('独行公式跨空行和项目符号仍为一个块，不产生空段落', () => {
+    const [root] = renderNodes(el => appendRichBlocks(el, '\n前文\n$$a\n\n- b$$\n\n后文\n'));
+    expect(root.children.map(node => [node.className, node.text()])).toEqual([
+      ['exp-para', '前文'], ['math-display-wrap', 'a\n\n- b'], ['exp-para', '后文']
+    ]);
+  });
+});
+
+describe('renderChoiceExplanation', () => {
+  it('默认展示标准解答，分析仅折叠一次，思路和避坑正文均分段或列项', () => {
+    const nodes = renderNodes(el => renderChoiceExplanation(el, {
+      solution: ' 由 $x=1$ 得解。\n\n选 B。 ',
+      explanation: '【思路】代入\n\n验算【避坑】- 检查符号\n• 核对范围【易错】漏根'
+    }));
+    const [standard, toggle] = nodes[0].children;
+    expect(standard.className).toBe('exp-standard-solution');
+    expect(standard.children.map(node => node.text())).toEqual(['由 x=1 得解。', '选 B。']);
+    expect(nodes.filter(node => node.tagName === 'details')).toEqual([toggle]);
+    expect(toggle).toMatchObject({ className: 'exp-detail-toggle', open: false });
+    const [summary, body] = toggle.children;
+    expect(summary).toMatchObject({
+      tagName: 'summary', className: 'exp-detail-summary', textContent: '💡 思路点拨与易错分析'
+    });
+    expect(body.className).toBe('exp-detail-body');
+    expect(body.children.map(section => section.children[0].text())).toEqual([
+      '💡 思路点拨', '⚠️ 易错避坑', '⚠️ 易错点'
+    ]);
+    expect(body.children[0].children[1].children.map(node => node.className)).toEqual(['exp-para', 'exp-para']);
+    expect(body.children[1]).toMatchObject({ tagName: 'div', className: 'exp-section exp-section-pitfall' });
+    expect(body.children[1].children[1].children[0].className).toBe('exp-list');
+  });
+
+  it('双层解析里无标记的分析按富文本块渲染，列项是 ul.exp-list > li.exp-list-item', () => {
+    const nodes = renderNodes(el => renderChoiceExplanation(el, {
+      solution: '选 B。',
+      explanation: '先看已知条件\n\n- 代入验证\n• 核对范围\n\n最后作答'
+    }));
+    const body = nodes.filter(node => node.className === 'exp-detail-body');
+    expect(body).toHaveLength(1);
+    const [para, list, tail] = body[0].children;
+    expect([para.className, list.className, tail.className]).toEqual(['exp-para', 'exp-list', 'exp-para']);
+    expect(list.tagName).toBe('ul');
+    expect(list.children.map(node => [node.tagName, node.className, node.text()]))
+      .toEqual([['li', 'exp-list-item', '代入验证'], ['li', 'exp-list-item', '核对范围']]);
+    // 列表项不得退化成带字面 `- ` / `• ` 的步骤行。
+    expect(body[0].text()).toBe('先看已知条件代入验证核对范围最后作答');
+    expect(nodes.some(node => node.className.split(' ').includes('exp-step-item'))).toBe(false);
+  });
+
+  it('只有标准解答时不显示空分析', () => {
+    const [root] = renderNodes(el => renderChoiceExplanation(el, { solution: '解答', explanation: ' \n' }));
+    expect(root.children.map(node => node.className)).toEqual(['exp-standard-solution']);
+    expect(root.text()).toBe('解答');
+  });
+
+  it.each([undefined, '  '])('无标准解答时保持原分区和折叠行为：%s', solution => {
+    const [root] = renderNodes(el => renderChoiceExplanation(el, {
+      solution, explanation: '【破题】代入【易错】漏解'
+    }));
+    expect(root.children.map(node => node.children[0].text())).toEqual(['💡 破题思路', '⚠️ 易错点']);
+    expect(root.children[1]).toMatchObject({ tagName: 'details', open: false });
+  });
+});
 
 describe('renderStructuredExplanation', () => {
   it('只在行内公式、代码和转义文字之外识别分区标记', () => {
@@ -184,5 +278,80 @@ describe('renderStructuredExplanation', () => {
     const output = explanation('$$x\\\\$$【思路】$$未结束【避坑】结束');
     expect(output('math-display-wrap')).toEqual(['x\\\\']);
     expect(output('exp-section-body')).toEqual(['x\\\\', '$$未结束', '结束']);
+  });
+
+  it('【避坑】渲染成默认折叠的 details + summary，正文仍在 exp-section-body 里', () => {
+    const nodes = renderExplanation('【思路】先求导；【避坑】别漏定义域');
+    const details = nodes.filter(node => node.tagName === 'details');
+    expect(details).toHaveLength(1);
+    expect(details[0].className.split(' ')).toEqual([
+      'exp-section', 'exp-section-pitfall', 'exp-pitfall-toggle'
+    ]);
+    expect(details[0].open).toBe(false);
+
+    const [summary, body] = details[0].children;
+    expect(summary.tagName).toBe('summary');
+    expect(summary.className).toBe('exp-section-label');
+    expect(summary.textContent).toBe('⚠️ 易错避坑（点击查看）');
+    expect(body.className).toBe('exp-section-body');
+    expect(body.text()).toBe('别漏定义域');
+  });
+
+  it('超长步骤只在公式和行内代码之外的中文分号处拆成子行', () => {
+    const step = '①先把已知条件整理成关于参数的标准形式并写出约束；' +
+      '再把 $f(x)=\\begin{cases}x；1\\end{cases}$ 与 `a；b` 代入原式化简；' +
+      '最后结合定义域逐项检验解的合理性与唯一性并给出结论';
+    expect(step.length).toBeGreaterThan(95);
+
+    const nodes = renderExplanation(`【步骤】${step}`);
+    const sublines = nodes.filter(node => node.className.split(' ').includes('exp-subline'));
+    expect(sublines.map(node => node.text())).toEqual([
+      '①先把已知条件整理成关于参数的标准形式并写出约束；',
+      '再把 f(x)=\\begin{cases}x；1\\end{cases} 与 a；b 代入原式化简；',
+      '最后结合定义域逐项检验解的合理性与唯一性并给出结论'
+    ]);
+    // 公式与行内代码里的分号不得被当成断点：整体落在同一个子行内。
+    expect(nodes.filter(node => node.className === 'math-inline-wrap').map(node => node.text()))
+      .toEqual(['f(x)=\\begin{cases}x；1\\end{cases}']);
+    expect(nodes.filter(node => node.className === 'inline-code').map(node => node.text()))
+      .toEqual(['a；b']);
+    // 拆分不丢字：步骤条目的文本与原文逐字一致。
+    expect(nodes.filter(node => node.className === 'exp-step-item').map(node => node.text())).toEqual([
+      '①先把已知条件整理成关于参数的标准形式并写出约束；' +
+      '再把 f(x)=\\begin{cases}x；1\\end{cases} 与 a；b 代入原式化简；' +
+      '最后结合定义域逐项检验解的合理性与唯一性并给出结论'
+    ]);
+  });
+
+  it('加粗跨度里的中文分号不会把 **粗体** 劈进两个子行', () => {
+    const head = '①先把已知条件整理成关于参数的标准形式并写出约束，同时核对题目给出的单位是否一致；';
+    const mid = '再结合**加粗前；加粗后**这一关键结论代入原式化简，并整理出最终表达式；';
+    const tail = '最后结合定义域逐项检验解的合理性与唯一性，确认无误后给出最终结论';
+    const step = head + mid + tail;
+    expect(step.length).toBeGreaterThan(95);
+
+    const nodes = renderExplanation(`【步骤】${step}`);
+    expect(nodes.filter(node => node.tagName === 'strong').map(node => node.text()))
+      .toEqual(['加粗前；加粗后']);
+    const sublines = nodes.filter(node => node.className.split(' ').includes('exp-subline'));
+    expect(sublines.map(node => node.text())).toEqual([
+      head,
+      '再结合加粗前；加粗后这一关键结论代入原式化简，并整理出最终表达式；',
+      tail
+    ]);
+    expect(sublines.some(node => node.text().includes('**'))).toBe(false);
+  });
+
+  it('短步骤不拆子行，过短的分句并回相邻分句', () => {
+    expect(explanation('【步骤】①化简；②核对')('exp-subline')).toHaveLength(0);
+
+    const withShortClause = '①' + '甲'.repeat(60) + '；乙；' + '丙'.repeat(40);
+    expect(withShortClause.length).toBeGreaterThan(95);
+    const sublines = explanation(`【步骤】${withShortClause}`)('exp-subline');
+    expect(sublines).toEqual([
+      '①' + '甲'.repeat(60) + '；乙；',
+      '丙'.repeat(40)
+    ]);
+    expect(sublines.every(text => text.trim().length >= 12)).toBe(true);
   });
 });

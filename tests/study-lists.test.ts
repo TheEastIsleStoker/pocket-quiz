@@ -78,6 +78,22 @@ describe('学习列表', () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['random', 'sequential'] as const)('%s 跳过从未作答的手动掌握题，保留普通收藏题', mode => {
+    const bank = { bankId: 'b', questions: ['manual', 'favorite'].map((id, orderIndex) => ({
+      bankId: 'b', id, orderIndex, kind: 'choice',
+    })) } as Bank;
+    const stats = {
+      'b::manual': createQuestionRecord({ manualMastered: true }),
+      'b::favorite': createQuestionRecord({ isFavorite: true }),
+    };
+    const config: SessionConfig = {
+      mode, bankIds: ['b'], selectedScopedCats: ['all'], originTypes: ['all'], tags: [],
+      tier: 'all', smartWeight: true, shuffleOptions: false, proofMode: 'no_proof',
+      skipMastered: true, onlyUnseen: false,
+    };
+    expect(candidates([bank], config, stats, {}, 1000).map(q => q.id)).toEqual(['favorite']);
+  });
+
   it('随机抽题模式支持仅抽未做新题与排除已掌握，并持久化偏好设置', () => {
     const now = 1_700_000_000_000;
     const mk = (id: string, orderIndex: number): Question => ({

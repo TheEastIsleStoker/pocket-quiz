@@ -124,6 +124,8 @@ i.done { background: var(--accent); } i.unseen { background: #b8c8d5; } i.master
 i.shaky { background: #efa640; } i.wrongbook { background: #e76f68; }
 .due { background: var(--tint); color: var(--accent); padding: .8rem; margin-top: 1rem; border-radius: .72rem; font-size: .9rem; }
 .due button { font-size: .84rem; }
+.due.favorite, .pill.favorite, .chip.favorite[aria-pressed=true] { color: var(--amber); background: var(--honey); border-color: var(--amber); }
+.pill.mastered, .chip.mastered[aria-pressed=true] { color: var(--good); background: var(--success); border-color: var(--good); }
 .diagnostics { max-height: 25rem; overflow: auto; }
 .weak { display: grid; gap: .38rem; font-size: .88rem; }
 .weak + .weak { margin-top: .92rem; }
@@ -163,9 +165,48 @@ button.choice, .question .choice { padding: .76rem 1rem; line-height: 1.7; width
 .explanation, .solution, .notes { display: grid; gap: .75rem; min-width: 0; grid-template-columns: minmax(0,1fr); }
 .explanation { margin-top: .65rem; background: var(--inset); border-radius: .9rem; padding: 1.1rem; line-height: 1.85; }
 .answer { color: var(--good); }
+.solution:has(> .exp-standard-solution) { gap: 0; }
+.exp-standard-solution { line-height: 1.72; }
+.exp-para + .exp-para { margin-top: .65rem; }
+.exp-para + .exp-list, .exp-list + .exp-para, .exp-list + .exp-list { margin-top: .55rem; }
+.exp-list { margin: 0; padding-left: 1.25rem; list-style: disc; overflow-wrap: anywhere; }
+.exp-list-item + .exp-list-item { margin-top: .35rem; }
+details.exp-detail-toggle { margin-top: .9rem; }
+summary.exp-detail-summary { color: var(--accent); font-size: .92rem; font-weight: 650; }
+.exp-detail-body { margin-top: .55rem; }
+.exp-detail-body > .exp-section + .exp-section { margin-top: .75rem; }
 .exp-section-label { color: var(--accent); font-weight: 650; font-size: .9rem; margin-bottom: .28rem; }
 .exp-section-pitfall .exp-section-label { color: var(--amber); }
+details.exp-pitfall-toggle { background: var(--honey); }
+details.exp-detail-toggle, details.exp-pitfall-toggle {
+  border: 1px solid var(--line); border-radius: .65rem;
+  padding: .5rem .78rem; transition: border-color .15s, background .15s;
+}
+details.exp-detail-toggle:hover,
+details.exp-pitfall-toggle:hover { border-color: var(--outline); }
+details.exp-detail-toggle > summary.exp-detail-summary,
+details.exp-pitfall-toggle > summary.exp-section-label {
+  display: flex; align-items: center; gap: .4rem; margin: 0; cursor: pointer;
+  list-style: none; user-select: none; border-radius: .4rem;
+}
+details.exp-detail-toggle > summary.exp-detail-summary::-webkit-details-marker,
+details.exp-pitfall-toggle > summary.exp-section-label::-webkit-details-marker { display: none; }
+details.exp-detail-toggle > summary.exp-detail-summary::after,
+details.exp-pitfall-toggle > summary.exp-section-label::after {
+  content: '▾'; margin-left: auto; font-size: .8rem; line-height: 1; opacity: .75;
+  transition: transform .15s ease;
+}
+details.exp-detail-toggle[open] > summary.exp-detail-summary::after,
+details.exp-pitfall-toggle[open] > summary.exp-section-label::after { transform: rotate(180deg); }
+details.exp-pitfall-toggle > summary.exp-section-label:hover { text-decoration: underline; text-underline-offset: .2em; }
+details.exp-detail-toggle > summary.exp-detail-summary:focus-visible,
+details.exp-pitfall-toggle > summary.exp-section-label:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+details.exp-detail-toggle[open],
+details.exp-pitfall-toggle[open] { background: var(--surface); }
+details.exp-pitfall-toggle > .exp-section-body { margin-top: .4rem; }
 .exp-step-item + .exp-step-item { margin-top: .56rem; }
+.exp-subline + .exp-subline { margin-top: .24rem; }
+.exp-subline { overflow-wrap: anywhere; }
 .notes textarea { width: 100%; resize: vertical; line-height: 1.7; font-size: .98rem; }
 .preview { padding: .75rem; background: var(--inset); border-radius: .5rem; }
 .inline-code { padding: .1rem .38rem; color: var(--accent); background: var(--tint); border-radius: 4px; }
@@ -247,6 +288,18 @@ dialog.data-modal { width: min(92%, 41rem); }
   body.pq-printing > #print-sheet:not(:empty) { display: block !important; }
   #print-sheet article { padding-block: 4mm; border-bottom: .3mm solid #bbb; }
   #print-sheet .statement, #print-sheet .choice, #print-sheet .q-image, #print-sheet .exp-step-item { break-inside: avoid; }
+  #print-sheet .exp-list-item { break-inside: avoid; }
+  #print-sheet details.exp-detail-toggle { background: none; border: none; padding: 0; }
+  #print-sheet details.exp-detail-toggle > summary.exp-detail-summary { cursor: default; }
+  #print-sheet details.exp-detail-toggle > summary.exp-detail-summary::after { content: none; }
+  #print-sheet details.exp-detail-toggle > .exp-detail-body { display: block !important; margin-top: .2rem; }
+  #print-sheet details.exp-detail-toggle::details-content { content-visibility: visible; }
+  #print-sheet details.exp-pitfall-toggle { background: none; border: none; padding: 0; break-inside: avoid; }
+  #print-sheet details.exp-pitfall-toggle > summary.exp-section-label { cursor: default; text-decoration: none; }
+  #print-sheet details.exp-pitfall-toggle > summary.exp-section-label::after { content: none; }
+  #print-sheet details.exp-pitfall-toggle > .exp-section-body { display: block !important; margin-top: .2rem; }
+  #print-sheet details.exp-pitfall-toggle::details-content { content-visibility: visible; }
+  #print-sheet .exp-subline + .exp-subline { margin-top: .1rem; }
   #print-sheet .statement { break-after: avoid; margin-bottom: 3mm; }
   #print-sheet .choices, #print-sheet .explanation, #print-sheet .solution { display: block; padding: 0; }
   #print-sheet .choice { margin-block: 1mm; }

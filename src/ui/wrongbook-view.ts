@@ -2,7 +2,7 @@ import { judgeChoiceQuestion } from '../domain/judge';
 import { parseQuestionKey } from '../types';
 import type { PrintTemplate, Question } from '../types';
 import type { AppState } from './state';
-import { button, el, muted, pager, row, search, select, toggle } from './dom';
+import { button, chip, el, muted, pager, row, search, select, toggle } from './dom';
 import { choices, explanation, flushNoteDrafts, matchesKeyword, noteEditor, rich, stem } from './question';
 import { toast } from './toast';
 import { displayOptions, keyOf } from './round';
@@ -126,6 +126,9 @@ async function printSheet(app: AppState, questions: Question[], template: PrintT
     if (activePrint !== job) return;
     target.className = template;
     target.replaceChildren(sheet);
+    // 打印时展开所有解析：不支持 ::details-content 的浏览器不会输出折叠正文。
+    target.querySelectorAll<HTMLDetailsElement>('details.exp-pitfall-toggle, details.exp-detail-toggle')
+      .forEach(item => { item.open = true; });
     document.body.classList.add('pq-printing');
     window.addEventListener('afterprint', cleanup, { once: true });
     window.print();
@@ -285,17 +288,26 @@ export async function wrongbookView(app: AppState, root: HTMLElement, signal: Ab
         updateSelection();
       });
       checks.set(key, check.querySelector('input')!);
+      const favorite = chip(rec.isFavorite ? '★ 已收藏' : '☆ 收藏', rec.isFavorite, () => {
+        const active = app.toggleFavorite(q);
+        favorite.textContent = active ? '★ 已收藏' : '☆ 收藏';
+        favorite.setAttribute('aria-pressed', String(active));
+      });
+      favorite.classList.add('favorite');
+      function remove(master: boolean) {
+        refreshActions();
+        if (!checks.has(key)) return;
+        if (master) app.toggleMastered(q);
+        else app.removeWrong([key]);
+        render();
+        const inputs = results.querySelectorAll('input');
+        (inputs[Math.min(i, inputs.length - 1)] ?? query).focus();
+      }
       results.append(el('article', 'panel stack', el('div', 'between',
         row(check, muted(`${q.bankTitle} · ${q.id} · ${rec.wrongReason === 'manual' ? '手动' : '自动'}入本 · 错 ${rec.totalWrong} 次`),
           el('span', 'pill', `再连对 ${2 - rec.wbRightStreak} 次毕业`)),
-        button('移出错题本', () => {
-          refreshActions();
-          if (!checks.has(key)) return;
-          app.removeWrong([key]);
-          render();
-          const inputs = results.querySelectorAll('input');
-          (inputs[Math.min(i, inputs.length - 1)] ?? query).focus();
-        }, 'link danger')),
+        row(favorite, button('✓ 标为已掌握', () => remove(true), 'chip'),
+          button('移出错题本', () => remove(false), 'link danger'))),
         stem(q, start + i + 1), selfTest(q, prefs.wbRevealAll, tests), noteEditor(app, q, () => edited.add(q))));
     });
     results.append(pager(page, pages, next => {

@@ -58,9 +58,11 @@ function overview(app: AppState, entries: BankManifestEntry[], now: number) {
   const labels = { unseen: '未做', learning: '学习中', mastered: '已掌握', shaky: '易错', wrongbook: '错题本' };
   let due = 0;
   let done = 0;
+  let favorites = 0;
   const dueBanks = new Set<string>();
   for (const [key, rec] of Object.entries(app.stats)) {
     if (isOrphanKey(key)) continue;
+    if (rec.isFavorite) favorites++;
     const id = parseQuestionKey(key)?.bankId;
     if (!id || !selected.has(id)) continue;
     if (rec.attempts > 0) done++;
@@ -86,7 +88,9 @@ function overview(app: AppState, entries: BankManifestEntry[], now: number) {
   }, 'primary', !due);
   return el('section', 'panel', el('div', 'between', el('h2', '', '掌握概览'),
     muted(`已做 ${done} / ${total} 题（${total ? percent(done / total) : '0%'}）`)),
-    bar, legend, el('div', 'between due', el('strong', '', `今日待复习 · ${due} 题`), review));
+    bar, legend, el('div', 'between due', el('strong', '', `今日待复习 · ${due} 题`), review),
+    el('div', 'between due favorite', el('strong', '', `⭐ 收藏夹 · ${favorites} 题`),
+      button('查看收藏 →', () => app.openBrowse('favorite'), '', !favorites)));
 }
 
 async function diagnostics(app: AppState, node: HTMLElement, entries: BankManifestEntry[]) {

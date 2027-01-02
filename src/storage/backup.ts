@@ -77,7 +77,11 @@ export function bankDependencies(data: Contents, external: BankDependency[]): Ba
 function mergeRecord(a: QuestionRecord, b: QuestionRecord) {
   const useB = b.lastPracticedAt > a.lastPracticedAt || (b.lastPracticedAt === a.lastPracticedAt && b.attempts > a.attempts);
   const merged = useB ? { ...a, ...b } : { ...b, ...a };
-  for (const key of ['attempts', 'rightCount', 'totalWrong', 'graduatedCount'] as const) merged[key] = Math.max(a[key], b[key]);
+  for (const key of ['attempts', 'rightCount', 'totalWrong', 'graduatedCount', 'favoritedAt'] as const) merged[key] = Math.max(a[key] || 0, b[key] || 0);
+  merged.isFavorite = Boolean(a.isFavorite || b.isFavorite);
+  if (a.lastPracticedAt === b.lastPracticedAt && a.attempts === b.attempts) {
+    merged.manualMastered = Boolean((a.manualMastered && !a.inWrongBook) || (b.manualMastered && !b.inWrongBook));
+  }
   const separator = '\n\n---\n\n';
   merged.note = [...new Set([...a.note.split(separator), ...b.note.split(separator)].filter(Boolean))].join(separator);
   return merged;

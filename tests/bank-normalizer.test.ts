@@ -403,6 +403,29 @@ describe('normalizeAndValidateBank — 选项形态与模式推断', () => {
   });
 });
 
+describe('normalizeAndValidateBank — 选择题标准解答', () => {
+  it('去除首尾空白，缺失或空白时不写入 solution', () => {
+    const { questions } = normalizeAndValidateBank(miniBank([
+      choiceQuestion({ solution: '  两边减一。\n\n选 B。\n' }),
+      choiceQuestion({ solution: ' \n ' }),
+      choiceQuestion(),
+    ]), 'mini.json');
+    expect(questions[0]).toHaveProperty('solution', '两边减一。\n\n选 B。');
+    expect(questions[1]).not.toHaveProperty('solution');
+    expect(questions[2]).not.toHaveProperty('solution');
+  });
+
+  it('添加、修改标准解答或解析不影响选择题指纹', () => {
+    const fingerprint = (fields: Record<string, unknown>) =>
+      normalizeAndValidateBank(miniBank([choiceQuestion(fields)]), 'mini.json').questions[0].fingerprint;
+    const original = fingerprint({});
+    expect(original).toMatch(/^v2:[0-9a-f]{16}$/);
+    expect(fingerprint({ solution: '解答一' })).toBe(original);
+    expect(fingerprint({ solution: '解答二', explanation: '另一种方法' })).toBe(original);
+    expect(fingerprint({ explanation: '' })).toBe(original);
+  });
+});
+
 /* ==========================================================================
  * 证明题与配图
  * ========================================================================== */
@@ -532,6 +555,34 @@ describe('disambiguateDuplicateBanks', () => {
  * ========================================================================== */
 
 describe('inspectBankQuality', () => {
+  it('仅在标准解答和解析均为空时提示缺解析', () => {
+    const bank = normalizeAndValidateBank(miniBank([
+      choiceQuestion({ id: '标准', solution: '代入得解', explanation: '' }),
+      choiceQuestion({ id: '分析' }),
+      choiceQuestion({ id: '缺失', solution: ' ', explanation: '\n' }),
+    ]), 'mini.json');
+    const missing = inspectBankQuality(bank).warnings.filter(w => w.code === 'missing_explanation');
+    expect(missing.map(w => w.questionId)).toEqual(['缺失']);
+  });
+
+  it('两层均检查跳步词，每题只提示一次，并分别检查花括号', () => {
+    const bank = normalizeAndValidateBank(miniBank([
+      choiceQuestion({ id: 'Q1', solution: '显然 $x^{2$' }),
+      choiceQuestion({ id: 'Q2', solution: '代入得解', explanation: '易得答案' }),
+      choiceQuestion({ id: 'Q3', solution: '显然 ${x$', explanation: '显然 $x}$' }),
+    ]), 'mini.json');
+    const { warnings } = inspectBankQuality(bank);
+    const jumps = warnings.filter(w => w.code === 'forbidden_jump_word');
+    expect(jumps.map(w => w.questionId)).toEqual(['Q1', 'Q2', 'Q3']);
+    expect(jumps[0].message).toContain('标准解答中出现跳步词「显然」');
+    expect(jumps[1].message).toContain('解析中出现跳步词「易得」');
+    expect(warnings.filter(w => w.code === 'unbalanced_braces').map(w => w.message)).toEqual([
+      '题目 Q1 标准解答 LaTeX 花括号不平衡（左 1 / 右 0）',
+      '题目 Q3 标准解答 LaTeX 花括号不平衡（左 1 / 右 0）',
+      '题目 Q3 解析 LaTeX 花括号不平衡（左 0 / 右 1）',
+    ]);
+  });
+
   it('报告题数 / 分类数 / issues 数正确', () => {
     const bank = normalizeAndValidateBank(
       miniBank(

@@ -1,7 +1,8 @@
 import { judgeChoiceQuestion } from '../domain/judge';
+import { getMasteryStatus } from '../domain/spaced-repetition';
 import type { SessionItem } from '../types';
 import type { AppState } from './state';
-import { button, clock, el, muted, progress, row, toggle } from './dom';
+import { button, chip, clock, el, muted, progress, row, toggle } from './dom';
 import { confirmDialog } from './modals';
 import { choices, explanation, noteEditor, stem } from './question';
 import { deadlineOf, keyOf, remaining } from './round';
@@ -123,6 +124,14 @@ export function quizView(app: AppState, root: HTMLElement, signal: AbortSignal) 
     item.flagged = !item.flagged;
     repaint();
   }
+  function favorite() {
+    app.toggleFavorite(q);
+    repaint();
+  }
+  function master() {
+    app.toggleMastered(q);
+    repaint();
+  }
   function bookmark() {
     if (app.stats[key]?.inWrongBook) app.removeWrong([key]);
     else app.addWrong(q);
@@ -138,8 +147,21 @@ export function quizView(app: AppState, root: HTMLElement, signal: AbortSignal) 
   if (!selfCheck) tools.append(button(finishLabel, () => { void finish(); }, testing ? 'primary' : ''));
   const title = review ? `${s.title} · 答案回顾` : exam && selfCheck ? '交卷后 · 证明自评' : s.title;
   root.append(el('div', 'between quiz-heading', row(el('h1', '', title), ...(testing ? [timer] : [])), tools));
-  card.append(el('div', 'between', muted(`${q.bankTitle} · ${q.id} ${q.sourceRef}`),
-    button(app.stats[key]?.inWrongBook ? '移出错题本' : '加入错题本', bookmark, 'link')),
+  const rec = app.stats[key];
+  const actions = row();
+  if (!selfCheck) {
+    const star = chip(rec?.isFavorite ? '★ 已收藏' : '☆ 收藏', !!rec?.isFavorite, favorite);
+    star.classList.add('favorite');
+    actions.append(star);
+    if (!testing) {
+      const mastered = getMasteryStatus(rec, Date.now()) === 'mastered';
+      const mastery = chip(mastered ? '✓ 已掌握（取消）' : '✓ 标为已掌握', mastered, master);
+      mastery.classList.add('mastered');
+      actions.append(mastery);
+    }
+    actions.append(button(rec?.inWrongBook ? '移出错题本' : '加入错题本', bookmark, 'link'));
+  }
+  card.append(el('div', 'between', muted(`${q.bankTitle} · ${q.id} ${q.sourceRef}`), actions),
     stem(q, index + 1), padSlot);
   if (q.kind === 'choice') card.append(choices(q, item.displayOptions, item.selectedOrigIds, reveal, pick));
   else if (canPick) {
@@ -197,9 +219,10 @@ export function quizView(app: AppState, root: HTMLElement, signal: AbortSignal) 
       void app.savePrefs();
       repaint();
     }));
-    aside.append(muted('A–H / 1–8 选择 · H 不会做 · S 错题本 · F 标记 · ← → 翻题 · Enter 提交多选或下一题。字母与选项冲突时用 Shift + H / F 执行操作。'));
+    aside.append(muted(`A–H / 1–8 选择 · H 不会做 · S 错题本 · V 收藏${testing ? '' : ' · M 已掌握'} · F 标记 · ← → 翻题 · Enter 提交多选或下一题。字母与选项冲突时用 Shift + H / F 执行操作。`));
   } else aside.append(muted('请逐项核对证明过程后再继续。'));
   root.append(el('div', 'layout quiz-layout', card, aside));
+  if (selfCheck) return;
   document.addEventListener('keydown', e => {
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || document.querySelector('dialog[open]') ||
       document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
@@ -209,6 +232,8 @@ export function quizView(app: AppState, root: HTMLElement, signal: AbortSignal) 
     if (opt && canPick && !(e.shiftKey && (k === 'H' || k === 'F'))) pick(opt.origId);
     else if (k === 'H') skip();
     else if (k === 'S') bookmark();
+    else if (k === 'V') favorite();
+    else if (k === 'M' && !testing) master();
     else if (k === 'F') flag();
     else if (e.key === 'ArrowLeft') move(index - 1);
     else if (e.key === 'Enter' && canPick && !testing && q.mode === 'multiple') submitChoices();

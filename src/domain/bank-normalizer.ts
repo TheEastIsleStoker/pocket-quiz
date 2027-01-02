@@ -390,6 +390,7 @@ export function normalizeAndValidateBank(
     const correctOptionIds = parseCorrectOptionIds(rawCorrect, options, context);
     const mode: 'single' | 'multiple' =
       rawQ.mode === 'multiple' || correctOptionIds.length > 1 ? 'multiple' : 'single';
+    const solution = toStr(rawQ.solution).trim();
     const explanation = toStr(rawQ.explanation).trim();
 
     const question: Question = {
@@ -406,6 +407,7 @@ export function normalizeAndValidateBank(
       stem,
       options,
       correctOptionIds,
+      ...(solution ? { solution } : {}),
       explanation,
       ...(images ? { images } : {}),
       ...(explanationImages ? { explanationImages } : {}),
@@ -531,6 +533,17 @@ export function inspectBankQuality(bank: Bank): BankQualityReport {
   const warnings: BankQualityWarning[] = [];
   const questions = bank?.questions ?? [];
 
+  function checkBraces(id: string, label: string, text: string) {
+    const { balanced, openCount, closeCount } = validateLatexBraces(text);
+    if (!balanced) {
+      warnings.push(warning(
+        'unbalanced_braces',
+        `题目 ${id} ${label} LaTeX 花括号不平衡（左 ${openCount} / 右 ${closeCount}）`,
+        id,
+      ));
+    }
+  }
+
   let choiceCount = 0;
   let proofCount = 0;
 
@@ -557,16 +570,18 @@ export function inspectBankQuality(bank: Bank): BankQualityReport {
     }
 
     if (q.kind === 'choice') {
-      const explanation = toStr(q.explanation);
+      const solution = toStr(q.solution).trim();
+      const explanation = toStr(q.explanation).trim();
 
       // 跳步词
-      if (explanation) {
+      if (solution || explanation) {
         for (const word of FORBIDDEN_JUMP_WORDS) {
-          if (explanation.includes(word)) {
+          const inSolution = solution.includes(word);
+          if (inSolution || explanation.includes(word)) {
             warnings.push(
               warning(
                 'forbidden_jump_word',
-                `题目 ${q.id} 解析中出现跳步词「${word}」，缺少推导过程`,
+                `题目 ${q.id} ${inSolution ? '标准解答' : '解析'}中出现跳步词「${word}」，缺少推导过程`,
                 q.id,
               ),
             );
@@ -577,27 +592,9 @@ export function inspectBankQuality(bank: Bank): BankQualityReport {
         warnings.push(warning('missing_explanation', `题目 ${q.id} 缺少解析`, q.id));
       }
 
-      // 花括号不平衡（题干 + 解析）
-      const stemBrace = validateLatexBraces(q.stem ?? '');
-      if (!stemBrace.balanced) {
-        warnings.push(
-          warning(
-            'unbalanced_braces',
-            `题目 ${q.id} 题干 LaTeX 花括号不平衡（左 ${stemBrace.openCount} / 右 ${stemBrace.closeCount}）`,
-            q.id,
-          ),
-        );
-      }
-      const explBrace = validateLatexBraces(explanation);
-      if (explanation && !explBrace.balanced) {
-        warnings.push(
-          warning(
-            'unbalanced_braces',
-            `题目 ${q.id} 解析 LaTeX 花括号不平衡（左 ${explBrace.openCount} / 右 ${explBrace.closeCount}）`,
-            q.id,
-          ),
-        );
-      }
+      checkBraces(q.id, '题干', q.stem ?? '');
+      if (solution) checkBraces(q.id, '标准解答', solution);
+      if (explanation) checkBraces(q.id, '解析', explanation);
 
       // 兜底：正确答案 / 选项合法性
       if (!q.correctOptionIds || !q.correctOptionIds.length) {

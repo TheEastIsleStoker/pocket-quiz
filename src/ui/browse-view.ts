@@ -6,6 +6,7 @@ import { chapterOf, displayOptions, keyOf } from './round';
 import { choices, explanation, matchesKeyword, stem } from './question';
 
 const levels = {
+  favorite: '⭐ 收藏夹',
   today: '今日已完成',
   today_wrong: '今日做错/不会',
   done: '全部已做',
@@ -80,7 +81,8 @@ export async function browseView(app: AppState, root: HTMLElement, signal: Abort
   function start(sequential: boolean) {
     query.flush();
     if (!matches.length) return;
-    const title = level === 'today' ? '今日已完成重练' : level === 'today_wrong' ? '今日错题重练' : sequential ? '检索 · 顺序刷题' : '检索 · 随机刷题';
+    const title = level === 'favorite' ? '收藏夹重练' : level === 'today' ? '今日已完成重练'
+      : level === 'today_wrong' ? '今日错题重练' : sequential ? '检索 · 顺序刷题' : '检索 · 随机刷题';
     if (sequential) app.drill(matches, title, 'sequential');
     else app.drill(matches, title);
   }
@@ -114,7 +116,9 @@ export async function browseView(app: AppState, root: HTMLElement, signal: Abort
       const key = keyOf(q);
       const rec = app.stats[key];
       const todayInfo = todayMap.get(key);
-      if (level === 'today') {
+      if (level === 'favorite') {
+        if (!rec?.isFavorite) return false;
+      } else if (level === 'today') {
         const practicedToday = Boolean(todayInfo) || (Boolean(rec && rec.attempts > 0 && rec.lastPracticedAt > 0) && localDateKey(rec!.lastPracticedAt) === todayKey);
         if (!practicedToday) return false;
       } else if (level === 'today_wrong') {
@@ -126,7 +130,9 @@ export async function browseView(app: AppState, root: HTMLElement, signal: Abort
       }
       return matchesKeyword(q, keyword, rec?.note);
     });
-    if (level === 'today' || level === 'today_wrong') {
+    if (level === 'favorite') {
+      matches.sort((a, b) => (app.stats[keyOf(b)]?.favoritedAt ?? 0) - (app.stats[keyOf(a)]?.favoritedAt ?? 0));
+    } else if (level === 'today' || level === 'today_wrong') {
       matches.sort((a, b) => {
         const ka = keyOf(a), kb = keyOf(b);
         const ta = todayMap.get(ka)?.lastTs ?? app.stats[ka]?.lastPracticedAt ?? 0;
@@ -140,20 +146,14 @@ export async function browseView(app: AppState, root: HTMLElement, signal: Abort
     page = Math.min(page, pages || 1);
     results.replaceChildren();
     if (!matches.length) {
-      results.append(el('div', 'panel empty', level === 'today' ? '今天还没有已完成的题目，去刷几道再来查看吧。' : '没有匹配的题目，请调整筛选。'));
+      results.append(el('div', 'panel empty', level === 'favorite' ? '收藏夹还是空的，做题或浏览时点「☆ 收藏」即可收藏经典好题。'
+        : level === 'today' ? '今天还没有已完成的题目，去刷几道再来查看吧。' : '没有匹配的题目，请调整筛选。'));
     }
     const start = (page - 1) * pageSize;
     matches.slice(start, start + pageSize).forEach((q, index) => {
       const key = keyOf(q);
-      const rec = app.stats[key];
+      const status = el('span', 'pill');
       const todayInfo = todayMap.get(key);
-      const statusText = (r: typeof rec) => {
-        const base = masteryLabels[getMasteryStatus(r, 0)] + (isDueForReview(r, now) ? ' · 待复习' : '');
-        if (!todayInfo) return base;
-        const times = todayInfo.count > 1 ? ` ×${todayInfo.count}` : '';
-        return `${outcomeLabels[todayInfo.lastOutcome]}${times} · ${base}`;
-      };
-      const status = el('span', 'pill', statusText(rec));
       const answer = el('div');
       const expand = button('', () => {
         if (expanded.has(key)) expanded.delete(key);
@@ -168,24 +168,45 @@ export async function browseView(app: AppState, root: HTMLElement, signal: Abort
         expand.setAttribute('aria-expanded', String(open));
       }
       updateAnswer();
-      const bookmark = button(rec?.inWrongBook ? '已在错题本' : '加入错题本', () => {
+      const favorite = button('', () => change('favorite'), 'chip favorite');
+      const mastery = button('', () => change('mastery'), 'chip mastered');
+      const bookmark = button('', () => change('wrongbook'));
+      function updateStatus() {
+        const rec = app.stats[key];
+        const state = getMasteryStatus(rec, 0);
+        const currentTime = Date.now();
+        const mastered = getMasteryStatus(rec, currentTime) === 'mastered';
+        const times = todayInfo && todayInfo.count > 1 ? ` ×${todayInfo.count}` : '';
+        const today = todayInfo ? `${outcomeLabels[todayInfo.lastOutcome]}${times} · ` : '';
+        status.textContent = (rec?.isFavorite ? '⭐ ' : '') + today + masteryLabels[state] + (isDueForReview(rec, currentTime) ? ' · 待复习' : '');
+        status.classList.toggle('mastered', mastered);
+        status.classList.toggle('favorite', !!rec?.isFavorite);
+        favorite.textContent = rec?.isFavorite ? '★ 已收藏' : '☆ 收藏';
+        favorite.setAttribute('aria-pressed', String(!!rec?.isFavorite));
+        mastery.textContent = mastered ? '取消掌握' : '✓ 标为已掌握';
+        mastery.setAttribute('aria-pressed', String(mastered));
+        bookmark.textContent = rec?.inWrongBook ? '已在错题本' : '加入错题本';
+        bookmark.disabled = !!rec?.inWrongBook;
+      }
+      function change(action: 'favorite' | 'mastery' | 'wrongbook') {
         if (query.flush() && !matches.includes(q)) return;
-        app.addWrong(q);
-        if (level && level !== 'today' && level !== 'today_wrong' && level !== 'done' || !bookmark.isConnected) {
+        if (action === 'favorite') app.toggleFavorite(q);
+        else if (action === 'mastery') app.toggleMastered(q);
+        else app.addWrong(q);
+        const refilter = action === 'favorite' ? level === 'favorite' : level in masteryLabels;
+        if (refilter || !bookmark.isConnected) {
           render();
           const links = results.querySelectorAll<HTMLButtonElement>('button[aria-expanded]');
           (links[Math.min(index, links.length - 1)] ?? query).focus();
         } else {
-          const updated = app.stats[key];
-          status.textContent = statusText(updated);
-          bookmark.textContent = '已在错题本';
-          bookmark.disabled = true;
-          expand.focus({ preventScroll: true });
+          updateStatus();
+          if (action === 'wrongbook') expand.focus({ preventScroll: true });
         }
-      }, '', rec?.inWrongBook);
+      }
+      updateStatus();
       results.append(el('article', 'panel stack', el('div', 'between', muted(`${q.bankTitle} · ${q.id} ${q.sourceRef}`),
         status), stem(q, start + index + 1), choices(q, displayOptions(q), [], false),
-        el('div', 'between', expand, bookmark), answer));
+        el('div', 'between', expand, row(favorite, mastery, bookmark)), answer));
     });
     results.append(pager(page, pages, next => {
       if (query.flush()) return;

@@ -72,10 +72,11 @@ export function isSafeKey(key: string) {
 export function migrateV1StatsRecord(raw: unknown): QuestionRecord {
   if (!object(raw)) return createQuestionRecord();
   const result = createQuestionRecord({ ...raw, inWrongBook: raw.inWrongBook === true,
+    isFavorite: raw.isFavorite === true, manualMastered: raw.manualMastered === true,
     wrongReason: raw.wrongReason === 'manual' ? 'manual' : raw.wrongReason === 'auto' || raw.inWrongBook ? 'auto' : '',
     note: String(raw.note ?? ''), fingerprint: typeof raw.fingerprint === 'string' ? raw.fingerprint : undefined });
   for (const key of ['attempts', 'rightCount', 'wrongStreak', 'rightStreak', 'wbRightStreak', 'totalWrong',
-    'graduatedCount', 'addedAt', 'lastPracticedAt', 'nextReviewAt', 'intervalDays', 'easeFactor'] as const) {
+    'graduatedCount', 'addedAt', 'lastPracticedAt', 'nextReviewAt', 'intervalDays', 'easeFactor', 'favoritedAt'] as const) {
     if (raw[key] === undefined) continue;
     const n = Number(raw[key]);
     result[key] = Number.isFinite(n) && n >= 0 && (key !== 'easeFactor' || n > 0) ? n : createQuestionRecord()[key];

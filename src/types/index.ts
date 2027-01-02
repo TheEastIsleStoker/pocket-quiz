@@ -88,6 +88,8 @@ export interface ChoiceQuestion extends QuestionBase {
   mode: ChoiceMode;
   options: ChoiceOption[];
   correctOptionIds: string[];
+  /** 默认展示的教材式标准解答 */
+  solution?: string;
   explanation: string;
 }
 
@@ -220,6 +222,12 @@ export interface QuestionRecord {
   intervalDays: number;
   /** SM-2 难度因子 */
   easeFactor: number;
+  /** 独立好题收藏（与错题本解耦，不参与连对毕业） */
+  isFavorite: boolean;
+  /** 最近一次收藏时间戳（ms） */
+  favoritedAt: number;
+  /** 一键手动标为已掌握（立即退出复习/错题队列，答错自动解除） */
+  manualMastered: boolean;
   note: string;
   fingerprint?: string;
 }
@@ -711,6 +719,9 @@ export function createQuestionRecord(init: Partial<QuestionRecord> = {}): Questi
     nextReviewAt: 0,
     intervalDays: 0,
     easeFactor: DEFAULT_EASE_FACTOR,
+    isFavorite: false,
+    favoritedAt: 0,
+    manualMastered: false,
     note: '',
     fingerprint: undefined,
     ...init,
