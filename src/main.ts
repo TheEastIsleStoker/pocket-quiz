@@ -1,4 +1,6 @@
 import { AppState, isOrphanKey } from './ui/state';
+import { parseQuestionKey } from './types';
+import { subjectChoices, switchSubject } from './ui/subjects';
 import { homeView } from './ui/home-view';
 import { quizView } from './ui/quiz-view';
 import { summaryView } from './ui/summary-view';
@@ -14,6 +16,7 @@ import { LOCAL_FILE_MESSAGES, takeUrlLocalToken } from './storage/local-server-b
 const initialUrlToken = takeUrlLocalToken();
 const root = document.getElementById('app')!;
 const brand = document.querySelector<HTMLButtonElement>('#brand')!;
+const subject = document.querySelector<HTMLSelectElement>('#header-subject')!;
 const data = document.querySelector<HTMLButtonElement>('#data')!;
 const font = document.querySelector<HTMLButtonElement>('#font')!;
 const theme = document.querySelector<HTMLButtonElement>('#theme')!;
@@ -83,10 +86,17 @@ function updateHeader() {
   theme.textContent = { light: '亮色', warm: '暖纸', dark: '夜间' }[prefs.theme];
   font.textContent = `字号 · ${{ sm: '小', md: '标准', lg: '大' }[prefs.fontSize]}`;
   updateWarning();
-  document.getElementById('wrong-count')!.textContent = String(Object.entries(app.stats)
-    .filter(([key, record]) => record.inWrongBook && !isOrphanKey(key)).length);
+  const sessionView = view === 'quiz' || view === 'review' || view === 'summary';
+  const scope = new Set(sessionView && session ? session.config.bankIds : app.subjectBankIds());
+  let wrong = 0;
+  for (const key in app.stats) {
+    if (app.stats[key].inWrongBook && scope.has(parseQuestionKey(key)?.bankId ?? '') && !isOrphanKey(key)) wrong++;
+  }
+  document.getElementById('wrong-count')!.textContent = String(wrong);
   const exam = view === 'quiz' && session?.mode === 'exam';
   brand.disabled = data.disabled = exam;
+  subject.hidden = !(view === 'browse' || view === 'wrongbook');
+  subject.disabled = subject.hidden;
   for (const link of nav) {
     const active = link.id === view || (link.id === 'quiz' && (view === 'summary' || view === 'review'));
     if (active) link.setAttribute('aria-current', 'page');
@@ -105,6 +115,11 @@ function render() {
   screen = new AbortController();
   const { signal } = screen;
   updateHeader();
+  if (!subject.hidden) {
+    subject.replaceChildren(...subjectChoices(app).map(({ name, label, reserved }) =>
+      new Option(label + (reserved ? ' (待导入)' : ''), name)));
+    subject.value = app.currentSubject;
+  }
   root.replaceChildren();
   root.dataset.view = app.view;
   switch (app.view) {
@@ -140,6 +155,7 @@ header.inert = true;
 void app.init().then(() => {
   header.inert = false;
   brand.onclick = () => app.go('home');
+  subject.onchange = () => switchSubject(app, subject.value);
   for (const view of ['home', 'browse', 'wrongbook'] as const) document.getElementById(view)!.onclick = () => app.go(view);
   document.getElementById('quiz')!.onclick = () => app.session?.finished ? app.go('summary') : void app.resume();
   data.onclick = () => dataModal(app);

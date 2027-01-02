@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import katex from 'katex';
+import 'katex/contrib/mhchem';
+import { renderMathToHtml } from '../src/renderer/math-engine';
+import { preferences } from '../src/storage/validation';
+import { ALL_SUBJECTS, AppState } from '../src/ui/state';
 import { createStorageAdapter, StorageWriteError } from '../src/storage/storage-adapter';
 import type { StorageLike } from '../src/storage/storage-adapter';
 import { STORAGE_KEYS, DEFAULT_USER_PREFS, createQuestionRecord, makeQuestionKey } from '../src/types';
@@ -226,6 +232,136 @@ class FakeObjectStore {
     return req;
   }
 }
+
+describe('学科工作区', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('旧偏好保留数学设置，严格验证学科名', () => {
+    expect(preferences({ selectedBankIds: ['math'], theme: 'warm' })).toMatchObject({
+      activeSubject: '', selectedBankIds: ['math'], theme: 'warm',
+    });
+    expect(preferences({ activeSubject: '大学化学' }).activeSubject).toBe('大学化学');
+    expect(() => preferences({ activeSubject: false })).toThrow('prefs.activeSubject');
+  });
+
+  function workspace(banks: Bank[]) {
+    vi.stubGlobal('window', { scrollTo: vi.fn(), __PORTABLE_QUIZ_MANIFEST__: {
+      banks: banks.map(({ bankId, subject, fileName }) => ({ bankId, subject, fileName, chunkFile: `${bankId}.js`, totalCount: 1 })),
+    } });
+    return new AppState(vi.fn(), vi.fn(), { localStorage: new FakeLocalStorage(), indexedDB: null });
+  }
+
+  it.each([
+    { ids: ['gone', 'chem'], subject: '大学化学', visible: ['chem'] },
+    { ids: ['chem', 'math'], subject: ALL_SUBJECTS, visible: ['math', 'chem'] },
+  ])('根据旧版选中的题库推断 $subject，保留原有筛选', async ({ ids, subject, visible }) => {
+    const app = workspace([bank('math'), { ...bank('chem'), subject: ' 大学化学 ' }, bank('extra')]);
+    const filters = { selectedBankIds: ids, selectedScopedCats: ['chem::c'], selectedOriginTypes: ['选择题'] };
+    await app.storage.savePrefs({ ...app.prefs, ...filters });
+    app.tags = ['反应'];
+    await app.init();
+    expect(app.prefs).toMatchObject({ activeSubject: subject, ...filters });
+    expect(app.selectedIds).toEqual(visible);
+    expect(app.tags).toEqual(['反应']);
+  });
+
+  it('学科和目录名均不能冒充全部学科', async () => {
+    const app = workspace([bank('math'), { ...bank('explicit'), subject: ' __all__ ' },
+      { ...bank('path'), subject: '', fileName: '__all__/path.json' }]);
+    await app.init();
+    expect(app.subjects.some(s => s.name === ALL_SUBJECTS)).toBe(false);
+    expect(app.subjectBankIds('默认学科')).toEqual(['explicit', 'path']);
+  });
+
+  it('全部学科在仅剩一个或没有实际学科时回退', async () => {
+    const app = workspace([bank('math'), bank('extra')]);
+    await app.storage.savePrefs({ ...app.prefs, activeSubject: ALL_SUBJECTS });
+    await app.init();
+    expect(app.currentSubject).toBe('数学');
+    app.entries.clear();
+    expect(app.currentSubject).toBe('');
+  });
+
+  it('重复点击当前学科保留题库、章节、题型和标签', async () => {
+    const app = workspace([bank('math'), bank('extra')]);
+    await app.init();
+    const filters = { selectedBankIds: ['math'], selectedScopedCats: ['math::c'], selectedOriginTypes: ['选择题'] };
+    Object.assign(app.prefs, filters);
+    app.tags = ['极限'];
+    app.setSubject(app.currentSubject);
+    expect(app.prefs).toMatchObject(filters);
+    expect(app.tags).toEqual(['极限']);
+  });
+
+  it('导入其他学科时保存新题库但不改变当前筛选', async () => {
+    const app = workspace([bank('math'), bank('extra')]);
+    await app.init();
+    const filters = { selectedBankIds: ['math'], selectedScopedCats: ['math::c'], selectedOriginTypes: ['选择题'] };
+    Object.assign(app.prefs, filters);
+    app.tags = ['极限'];
+    await app.addBanks([{ ...bank('chem'), subject: '大学化学' }]);
+    expect(app.prefs).toMatchObject(filters);
+    expect(app.tags).toEqual(['极限']);
+    const saved = await app.storage.loadData();
+    expect(saved.prefs).toMatchObject(filters);
+    expect(saved.extraBanks.map(b => b.bankId)).toEqual(['import:chem']);
+  });
+
+  it('离线包包含 mhchem 扩展', () => {
+    expect(existsSync(new URL('../assets/vendor/katex/mhchem.min.js', import.meta.url))).toBe(true);
+  });
+
+  it('预留学科重载后仍隔离数学题，混合导入只选化学，全部学科保留手动选择', async () => {
+    const math = { bankId: 'math', subject: ' 高等数学 ', fileName: 'math.json', chunkFile: 'math.js', totalCount: 3 };
+    vi.stubGlobal('window', { scrollTo: vi.fn(), __PORTABLE_QUIZ_MANIFEST__: { banks: [math] } });
+    const app = new AppState(vi.fn(), vi.fn(), { localStorage: new FakeLocalStorage(), indexedDB: null });
+    await app.init();
+    expect(app.currentSubject).toBe('高等数学');
+    expect(app.selectedIds).toEqual(['math']);
+    app.tags = ['极限'];
+    app.setSubject('大学化学');
+    expect(app.tags).toEqual([]);
+    expect(app.selectedIds).toEqual([]);
+    await app.savePrefs();
+    await app.init();
+    expect(app.currentSubject).toBe('大学化学');
+    expect(app.subjects[1]).toEqual({ name: '大学化学', count: 0, bankIds: [], reserved: true });
+    expect(app.config().bankIds).toEqual([]);
+    await app.addBanks([{ ...bank('extra'), subject: '高等数学' }, { ...bank('chem'), subject: '大学化学' }]);
+    expect(app.subjects[1]).toEqual({ name: '大学化学', count: 1, bankIds: ['import:chem'], reserved: false });
+    expect((await app.storage.loadPrefs()).selectedBankIds).toEqual(['import:chem']);
+    expect(app.config().bankIds).toEqual(['import:chem']);
+    app.setSubject('高等数学');
+    app.resetFilters(['import:chem']);
+    expect(app.selectedIds).toEqual(['math', 'import:extra']);
+    app.resetFilters(['math', 'import:chem']);
+    expect(app.selectedIds).toEqual(['math']);
+    app.setSubject(ALL_SUBJECTS);
+    expect(app.selectedIds).toEqual(['math', 'import:extra', 'import:chem']);
+    app.resetFilters([]);
+    expect(app.selectedIds).toEqual([]);
+  });
+
+  it('刷新清单时选中新增的本地化学题库', async () => {
+    const local = { bankId: 'chem', subject: '大学化学', fileName: 'local/chem.json', chunkFile: 'chem.js' };
+    vi.stubGlobal('window', { scrollTo: vi.fn(), __PORTABLE_QUIZ_LOCAL_MANIFEST__: { banks: [local] } });
+    const app = new AppState(vi.fn(), vi.fn(), { localStorage: new FakeLocalStorage(), indexedDB: null });
+    app.setSubject('大学化学');
+    await app.savePrefs();
+    await app.init();
+    expect(app.prefs.selectedBankIds).toEqual(['local:chem']);
+    expect(app.config().bankIds).toEqual(['local:chem']);
+  });
+
+  it('真实离线 KaTeX + mhchem 渲染化学反应箭头与下标', () => {
+    vi.stubGlobal('window', { katex });
+    const result = renderMathToHtml(String.raw`\ce{H2SO4 + 2NaOH -> Na2SO4 + 2H2O}`);
+    expect(result.engine).toBe('katex');
+    expect(result.html).not.toMatch(/katex-error|\\ce/);
+    expect(result.html).toContain('mrel x-arrow');
+    expect(result.html).toContain('msupsub');
+  });
+});
 
 describe('存储写入失败与单一后端', () => {
   it('写失败抛出类型化错误，健康状态降级，旧数据保留可读，不切换到空后端', async () => {

@@ -2,6 +2,8 @@ import { judgeChoiceQuestion } from '../domain/judge';
 import { parseQuestionKey } from '../types';
 import type { PrintTemplate, Question } from '../types';
 import type { AppState } from './state';
+import { emptySubject } from './subjects';
+import { isOrphanKey } from './state';
 import { button, chip, el, muted, pager, row, search, select, toggle } from './dom';
 import { choices, explanation, flushNoteDrafts, matchesKeyword, noteEditor, rich, stem } from './question';
 import { toast } from './toast';
@@ -142,11 +144,19 @@ async function printSheet(app: AppState, questions: Question[], template: PrintT
 
 export async function wrongbookView(app: AppState, root: HTMLElement, signal: AbortSignal) {
   signal.addEventListener('abort', () => flushNoteDrafts(app), { once: true });
-  const keys = Object.keys(app.stats).filter(k => app.stats[k].inWrongBook);
+  const subjectIds = new Set(app.subjectBankIds());
+  if (!subjectIds.size) {
+    root.append(emptySubject(app));
+    return;
+  }
+  const keys: string[] = [];
   const ids = new Set<string>();
-  for (const key of keys) {
+  for (const key in app.stats) {
+    if (!app.stats[key].inWrongBook || isOrphanKey(key)) continue;
     const id = parseQuestionKey(key)?.bankId;
-    if (id && app.entries.has(id)) ids.add(id);
+    if (!id || !subjectIds.has(id)) continue;
+    keys.push(key);
+    ids.add(id);
   }
   const banks = await app.ensureBanksLoaded([...ids]);
   if (signal.aborted) return;
@@ -244,10 +254,9 @@ export async function wrongbookView(app: AppState, root: HTMLElement, signal: Ab
   });
   const clear = button('清空错题本', async () => {
     refreshActions();
-    const keys = Object.keys(app.stats).filter(key => app.stats[key].inWrongBook);
-    if (!await confirmDialog('清空整个错题本？', '包括未显示的错题。保留笔记和作答历史，清空不可撤销。')) return;
+    if (!await confirmDialog('清空当前学科错题本？', '包括当前学科未显示的错题。保留笔记和作答历史，清空不可撤销。')) return;
     if (signal.aborted) return;
-    app.removeWrong(keys, false);
+    app.removeWrong(keys.filter(key => app.stats[key].inWrongBook), false);
     selected.clear();
     render();
   }, 'danger');

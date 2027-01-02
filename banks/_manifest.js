@@ -3,6 +3,987 @@ window.__PORTABLE_QUIZ_MANIFEST__ = {
   "version": 2,
   "banks": [
     {
+      "bankId": "university-chemistry-comprehensive-2026",
+      "source": "official",
+      "fileName": "大学化学/大学化学综合题库.json",
+      "chunkFile": "_chunks/bank-1mk21jz.8bd3a624.bank.js",
+      "contentDigest": "8bd3a624",
+      "subject": "大学化学",
+      "title": "大学化学综合题库（八章全）",
+      "description": "覆盖气体与溶液、化学热力学初步、化学平衡与反应速率、酸碱平衡、氧化还原反应、沉淀溶解平衡、配位化合物及配位平衡、定量分析及数据处理共八章，全部配齐教材体标准解答与分条思路易错解析。",
+      "bankVersion": "1.0.0",
+      "totalCount": 160,
+      "choiceCount": 160,
+      "proofCount": 0,
+      "categories": [
+        {
+          "name": "一、气体与溶液",
+          "count": 14
+        },
+        {
+          "name": "二、化学热力学初步",
+          "count": 34
+        },
+        {
+          "name": "三、化学平衡与化学反应速率",
+          "count": 20
+        },
+        {
+          "name": "四、酸碱平衡",
+          "count": 29
+        },
+        {
+          "name": "五、氧化还原反应",
+          "count": 17
+        },
+        {
+          "name": "六、沉淀溶解平衡",
+          "count": 15
+        },
+        {
+          "name": "七、配位化合物及配位平衡",
+          "count": 15
+        },
+        {
+          "name": "八、定量分析及数据处理",
+          "count": 16
+        }
+      ],
+      "originTypes": [
+        {
+          "name": "选择题",
+          "count": 109
+        },
+        {
+          "name": "判断题",
+          "count": 25
+        },
+        {
+          "name": "填空改编",
+          "count": 26
+        }
+      ],
+      "tags": [
+        {
+          "name": "拉乌尔定律",
+          "count": 1
+        },
+        {
+          "name": "蒸气压下降",
+          "count": 1
+        },
+        {
+          "name": "稀溶液依数性",
+          "count": 4
+        },
+        {
+          "name": "理想气体",
+          "count": 1
+        },
+        {
+          "name": "实际气体偏差",
+          "count": 1
+        },
+        {
+          "name": "溶液浓度",
+          "count": 1
+        },
+        {
+          "name": "质量摩尔浓度",
+          "count": 1
+        },
+        {
+          "name": "沸点升高",
+          "count": 1
+        },
+        {
+          "name": "渗透压",
+          "count": 2
+        },
+        {
+          "name": "范特霍夫方程",
+          "count": 1
+        },
+        {
+          "name": "电解质电离",
+          "count": 1
+        },
+        {
+          "name": "凝固点降低",
+          "count": 1
+        },
+        {
+          "name": "摩尔质量测定",
+          "count": 1
+        },
+        {
+          "name": "胶体结构",
+          "count": 1
+        },
+        {
+          "name": "电位离子",
+          "count": 1
+        },
+        {
+          "name": "溶胶聚沉",
+          "count": 1
+        },
+        {
+          "name": "聚沉值",
+          "count": 1
+        },
+        {
+          "name": "叔采-哈迪规则",
+          "count": 1
+        },
+        {
+          "name": "胶体光学性质",
+          "count": 1
+        },
+        {
+          "name": "丁铎尔效应",
+          "count": 1
+        },
+        {
+          "name": "溶胶",
+          "count": 1
+        },
+        {
+          "name": "大分子溶液",
+          "count": 1
+        },
+        {
+          "name": "热力学稳定性",
+          "count": 1
+        },
+        {
+          "name": "渗透浓度",
+          "count": 1
+        },
+        {
+          "name": "等渗溶液",
+          "count": 1
+        },
+        {
+          "name": "临床医学化学",
+          "count": 1
+        },
+        {
+          "name": "氢氧化铁胶体",
+          "count": 1
+        },
+        {
+          "name": "电泳",
+          "count": 1
+        },
+        {
+          "name": "胶体性质",
+          "count": 1
+        },
+        {
+          "name": "溶胶特性",
+          "count": 1
+        },
+        {
+          "name": "分散系",
+          "count": 1
+        },
+        {
+          "name": "盖斯定律",
+          "count": 1
+        },
+        {
+          "name": "标准摩尔反应焓",
+          "count": 1
+        },
+        {
+          "name": "熵变",
+          "count": 2
+        },
+        {
+          "name": "相变热力学",
+          "count": 1
+        },
+        {
+          "name": "吉布斯自由能",
+          "count": 5
+        },
+        {
+          "name": "反应自发性与温度",
+          "count": 4
+        },
+        {
+          "name": "熵",
+          "count": 1
+        },
+        {
+          "name": "热力学第三定律",
+          "count": 2
+        },
+        {
+          "name": "孤立体系",
+          "count": 1
+        },
+        {
+          "name": "标准摩尔生成焓",
+          "count": 4
+        },
+        {
+          "name": "标准摩尔熵",
+          "count": 3
+        },
+        {
+          "name": "稳定单质",
+          "count": 4
+        },
+        {
+          "name": "状态函数",
+          "count": 4
+        },
+        {
+          "name": "热力学第一定律",
+          "count": 3
+        },
+        {
+          "name": "循环过程",
+          "count": 1
+        },
+        {
+          "name": "标准熵变",
+          "count": 1
+        },
+        {
+          "name": "气体分子数变化",
+          "count": 1
+        },
+        {
+          "name": "标准平衡常数",
+          "count": 4
+        },
+        {
+          "name": "温度对平衡的影响",
+          "count": 1
+        },
+        {
+          "name": "溶解热力学",
+          "count": 1
+        },
+        {
+          "name": "标准摩尔反应吉布斯自由能",
+          "count": 1
+        },
+        {
+          "name": "反应方向判据",
+          "count": 1
+        },
+        {
+          "name": "热化学方程式",
+          "count": 2
+        },
+        {
+          "name": "热与功",
+          "count": 2
+        },
+        {
+          "name": "化学平衡移动",
+          "count": 7
+        },
+        {
+          "name": "勒夏特列原理",
+          "count": 2
+        },
+        {
+          "name": "惰性气体",
+          "count": 4
+        },
+        {
+          "name": "标准摩尔燃烧焓",
+          "count": 1
+        },
+        {
+          "name": "等压反应热",
+          "count": 1
+        },
+        {
+          "name": "化学计量数",
+          "count": 2
+        },
+        {
+          "name": "反应进度",
+          "count": 2
+        },
+        {
+          "name": "热力学标准态",
+          "count": 1
+        },
+        {
+          "name": "标准状况",
+          "count": 1
+        },
+        {
+          "name": "标准摩尔生成热",
+          "count": 2
+        },
+        {
+          "name": "热化学基本概念",
+          "count": 1
+        },
+        {
+          "name": "标准摩尔燃烧热",
+          "count": 2
+        },
+        {
+          "name": "同素异形体",
+          "count": 1
+        },
+        {
+          "name": "热力学函数",
+          "count": 1
+        },
+        {
+          "name": "生成反应",
+          "count": 1
+        },
+        {
+          "name": "燃烧反应",
+          "count": 1
+        },
+        {
+          "name": "氧化还原反应",
+          "count": 1
+        },
+        {
+          "name": "反应热效应",
+          "count": 1
+        },
+        {
+          "name": "热力学符号规范",
+          "count": 1
+        },
+        {
+          "name": "熵变符号判断",
+          "count": 1
+        },
+        {
+          "name": "相变与溶解",
+          "count": 1
+        },
+        {
+          "name": "热力学能",
+          "count": 1
+        },
+        {
+          "name": "熵的大小比较",
+          "count": 1
+        },
+        {
+          "name": "广度性质",
+          "count": 1
+        },
+        {
+          "name": "基元反应",
+          "count": 3
+        },
+        {
+          "name": "质量作用定律",
+          "count": 2
+        },
+        {
+          "name": "反应速率",
+          "count": 3
+        },
+        {
+          "name": "反应级数",
+          "count": 3
+        },
+        {
+          "name": "速率方程",
+          "count": 2
+        },
+        {
+          "name": "催化剂",
+          "count": 1
+        },
+        {
+          "name": "转化率",
+          "count": 2
+        },
+        {
+          "name": "碰撞理论",
+          "count": 1
+        },
+        {
+          "name": "有效碰撞",
+          "count": 1
+        },
+        {
+          "name": "活化能",
+          "count": 2
+        },
+        {
+          "name": "吉布斯自由能变",
+          "count": 2
+        },
+        {
+          "name": "化学平衡计算",
+          "count": 1
+        },
+        {
+          "name": "恒容条件",
+          "count": 1
+        },
+        {
+          "name": "多重平衡规则",
+          "count": 1
+        },
+        {
+          "name": "温度对平衡常数的影响",
+          "count": 1
+        },
+        {
+          "name": "范特霍夫等压方程",
+          "count": 1
+        },
+        {
+          "name": "阿伦尼乌斯方程",
+          "count": 2
+        },
+        {
+          "name": "化学方程式",
+          "count": 1
+        },
+        {
+          "name": "活化能计算",
+          "count": 1
+        },
+        {
+          "name": "反应热",
+          "count": 1
+        },
+        {
+          "name": "逆反应活化能",
+          "count": 1
+        },
+        {
+          "name": "反应条件选择",
+          "count": 1
+        },
+        {
+          "name": "化学平衡特征",
+          "count": 1
+        },
+        {
+          "name": "速率常数",
+          "count": 1
+        },
+        {
+          "name": "温度对速率的影响",
+          "count": 1
+        },
+        {
+          "name": "平衡常数",
+          "count": 1
+        },
+        {
+          "name": "热力学与动力学",
+          "count": 1
+        },
+        {
+          "name": "一元弱酸解离平衡",
+          "count": 1
+        },
+        {
+          "name": "共轭酸碱对",
+          "count": 3
+        },
+        {
+          "name": "多元弱酸",
+          "count": 1
+        },
+        {
+          "name": "缓冲溶液",
+          "count": 3
+        },
+        {
+          "name": "缓冲范围",
+          "count": 3
+        },
+        {
+          "name": "一元弱酸",
+          "count": 3
+        },
+        {
+          "name": "pH计算",
+          "count": 4
+        },
+        {
+          "name": "缓冲溶液配制",
+          "count": 3
+        },
+        {
+          "name": "缓冲溶液pH计算",
+          "count": 2
+        },
+        {
+          "name": "碳酸缓冲体系",
+          "count": 1
+        },
+        {
+          "name": "缓冲溶液选择",
+          "count": 1
+        },
+        {
+          "name": "酸碱中和",
+          "count": 2
+        },
+        {
+          "name": "有效数字",
+          "count": 3
+        },
+        {
+          "name": "pH与酸度",
+          "count": 1
+        },
+        {
+          "name": "氢离子浓度",
+          "count": 1
+        },
+        {
+          "name": "一元弱酸解离",
+          "count": 1
+        },
+        {
+          "name": "精确公式",
+          "count": 1
+        },
+        {
+          "name": "盐类水解",
+          "count": 2
+        },
+        {
+          "name": "共轭酸碱常数",
+          "count": 1
+        },
+        {
+          "name": "强酸混合",
+          "count": 1
+        },
+        {
+          "name": "弱酸稀释",
+          "count": 2
+        },
+        {
+          "name": "稀释定律",
+          "count": 1
+        },
+        {
+          "name": "一元弱碱pH计算",
+          "count": 1
+        },
+        {
+          "name": "解离常数计算",
+          "count": 2
+        },
+        {
+          "name": "酸碱质子理论",
+          "count": 5
+        },
+        {
+          "name": "质子酸",
+          "count": 1
+        },
+        {
+          "name": "质子碱",
+          "count": 1
+        },
+        {
+          "name": "两性物质",
+          "count": 2
+        },
+        {
+          "name": "同离子效应",
+          "count": 4
+        },
+        {
+          "name": "弱碱解离平衡",
+          "count": 1
+        },
+        {
+          "name": "解离度",
+          "count": 1
+        },
+        {
+          "name": "缓冲容量",
+          "count": 2
+        },
+        {
+          "name": "缓冲比",
+          "count": 1
+        },
+        {
+          "name": "碳酸盐体系",
+          "count": 1
+        },
+        {
+          "name": "解离平衡常数",
+          "count": 1
+        },
+        {
+          "name": "平衡常数性质",
+          "count": 1
+        },
+        {
+          "name": "能斯特方程",
+          "count": 5
+        },
+        {
+          "name": "原电池电动势",
+          "count": 2
+        },
+        {
+          "name": "浓度对电动势的影响",
+          "count": 1
+        },
+        {
+          "name": "氧化还原性比较",
+          "count": 1
+        },
+        {
+          "name": "自发反应方向",
+          "count": 1
+        },
+        {
+          "name": "电极电势计算",
+          "count": 1
+        },
+        {
+          "name": "溶度积",
+          "count": 6
+        },
+        {
+          "name": "条件电极电势",
+          "count": 2
+        },
+        {
+          "name": "分析浓度",
+          "count": 1
+        },
+        {
+          "name": "离子强度",
+          "count": 1
+        },
+        {
+          "name": "副反应",
+          "count": 1
+        },
+        {
+          "name": "选择性氧化",
+          "count": 1
+        },
+        {
+          "name": "标准电极电势",
+          "count": 2
+        },
+        {
+          "name": "酸度对电极电势的影响",
+          "count": 1
+        },
+        {
+          "name": "沉淀对电极电势的影响",
+          "count": 1
+        },
+        {
+          "name": "电极电势",
+          "count": 5
+        },
+        {
+          "name": "pH 影响",
+          "count": 1
+        },
+        {
+          "name": "半反应配平",
+          "count": 1
+        },
+        {
+          "name": "原电池设计",
+          "count": 1
+        },
+        {
+          "name": "电极类型",
+          "count": 1
+        },
+        {
+          "name": "热力学推导",
+          "count": 1
+        },
+        {
+          "name": "氧化数",
+          "count": 1
+        },
+        {
+          "name": "铵盐与亚硝酸盐",
+          "count": 1
+        },
+        {
+          "name": "氧化还原方程式配平",
+          "count": 1
+        },
+        {
+          "name": "化合价升降法",
+          "count": 1
+        },
+        {
+          "name": "氧化还原反应方向",
+          "count": 1
+        },
+        {
+          "name": "物质共存",
+          "count": 1
+        },
+        {
+          "name": "原电池平衡条件",
+          "count": 1
+        },
+        {
+          "name": "配位对电极电势的影响",
+          "count": 1
+        },
+        {
+          "name": "盐效应",
+          "count": 4
+        },
+        {
+          "name": "溶度积常数",
+          "count": 1
+        },
+        {
+          "name": "分步沉淀",
+          "count": 2
+        },
+        {
+          "name": "沉淀转化",
+          "count": 1
+        },
+        {
+          "name": "溶解度计算",
+          "count": 1
+        },
+        {
+          "name": "溶度积与溶解度换算",
+          "count": 2
+        },
+        {
+          "name": "溶度积规则",
+          "count": 2
+        },
+        {
+          "name": "沉淀生成条件",
+          "count": 1
+        },
+        {
+          "name": "沉淀的溶解",
+          "count": 1
+        },
+        {
+          "name": "酸度对溶解度的影响",
+          "count": 1
+        },
+        {
+          "name": "沉淀溶解平衡",
+          "count": 2
+        },
+        {
+          "name": "多元弱酸分布",
+          "count": 1
+        },
+        {
+          "name": "酸碱平衡",
+          "count": 1
+        },
+        {
+          "name": "溶度积计算",
+          "count": 1
+        },
+        {
+          "name": "溶解度单位换算",
+          "count": 1
+        },
+        {
+          "name": "弱碱电离平衡",
+          "count": 1
+        },
+        {
+          "name": "沉淀判断",
+          "count": 1
+        },
+        {
+          "name": "配合物组成",
+          "count": 1
+        },
+        {
+          "name": "中心原子电荷数",
+          "count": 1
+        },
+        {
+          "name": "配位数",
+          "count": 2
+        },
+        {
+          "name": "配合物结构",
+          "count": 1
+        },
+        {
+          "name": "配位键",
+          "count": 1
+        },
+        {
+          "name": "螯合物",
+          "count": 2
+        },
+        {
+          "name": "配位平衡",
+          "count": 3
+        },
+        {
+          "name": "稳定常数",
+          "count": 3
+        },
+        {
+          "name": "双齿配体",
+          "count": 1
+        },
+        {
+          "name": "配位平衡移动",
+          "count": 1
+        },
+        {
+          "name": "EDTA",
+          "count": 4
+        },
+        {
+          "name": "螯合剂",
+          "count": 1
+        },
+        {
+          "name": "配位原子数",
+          "count": 1
+        },
+        {
+          "name": "配位滴定",
+          "count": 3
+        },
+        {
+          "name": "酸效应曲线",
+          "count": 1
+        },
+        {
+          "name": "酸效应系数",
+          "count": 1
+        },
+        {
+          "name": "副反应系数",
+          "count": 3
+        },
+        {
+          "name": "条件稳定常数",
+          "count": 1
+        },
+        {
+          "name": "配合物电极电势",
+          "count": 1
+        },
+        {
+          "name": "酸碱缓冲计算",
+          "count": 1
+        },
+        {
+          "name": "配合物命名",
+          "count": 2
+        },
+        {
+          "name": "配合物化学式",
+          "count": 1
+        },
+        {
+          "name": "配合物稳定性",
+          "count": 1
+        },
+        {
+          "name": "系统误差",
+          "count": 4
+        },
+        {
+          "name": "误差消除",
+          "count": 2
+        },
+        {
+          "name": "偶然误差",
+          "count": 4
+        },
+        {
+          "name": "平行测定",
+          "count": 1
+        },
+        {
+          "name": "偏差",
+          "count": 2
+        },
+        {
+          "name": "数据处理",
+          "count": 1
+        },
+        {
+          "name": "准确度",
+          "count": 4
+        },
+        {
+          "name": "精密度",
+          "count": 4
+        },
+        {
+          "name": "空白试验",
+          "count": 1
+        },
+        {
+          "name": "对照试验",
+          "count": 1
+        },
+        {
+          "name": "误差定义",
+          "count": 2
+        },
+        {
+          "name": "总体平均值",
+          "count": 1
+        },
+        {
+          "name": "绝对误差",
+          "count": 1
+        },
+        {
+          "name": "相对误差",
+          "count": 2
+        },
+        {
+          "name": "过失误差",
+          "count": 1
+        },
+        {
+          "name": "pH有效数字",
+          "count": 1
+        },
+        {
+          "name": "称量误差",
+          "count": 1
+        },
+        {
+          "name": "滴定分析",
+          "count": 1
+        }
+      ],
+      "issuesCount": 5
+    },
+    {
       "bankId": "higher-math-comprehensive-342",
       "source": "official",
       "fileName": "高等数学综合题库.json",

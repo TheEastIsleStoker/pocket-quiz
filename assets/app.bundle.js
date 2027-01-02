@@ -50,6 +50,7 @@
   var DEFAULT_USER_PREFS = {
     theme: "light",
     fontSize: "md",
+    activeSubject: "",
     selectedBankIds: null,
     proofMode: "no_proof",
     selectedScopedCats: ["all"],
@@ -1061,7 +1062,7 @@
     const pathParts = cleanRelPath.split("/");
     const inferredSubject = pathParts.length > 1 ? (pathParts[0] ?? "").trim() : "";
     const bankId = toStr(forcedBankId).trim() || toStr(rawBank.bankId).trim() || baseFileLabel.trim();
-    const subject = toStr(rawBank.subject).trim() || inferredSubject;
+    const subject2 = toStr(rawBank.subject).trim() || inferredSubject;
     const title = toStr(rawBank.title).trim() || baseFileLabel;
     const description = toStr(rawBank.description).trim();
     const rawQuestions = rawBank.questions;
@@ -1150,7 +1151,7 @@
     return {
       bankId,
       bankVersion: toStr(rawBank.bankVersion).trim() || DEFAULT_BANK_VERSION,
-      subject,
+      subject: subject2,
       title,
       baseTitle: title,
       description,
@@ -1390,7 +1391,7 @@
     for (const key of Object.keys(prefs)) {
       if (!(key in raw)) continue;
       const value = raw[key];
-      const valid = choices[key] ? typeof value === "string" && choices[key].includes(value) : key === "selectedBankIds" ? value === null || strings(value) : key === "selectedScopedCats" || key === "selectedOriginTypes" ? strings(value) : key === "selectedTier" || key === "examTier" ? tier(value) : typeof prefs[key] === "number" ? count(value) && value > 0 : typeof value === "boolean";
+      const valid = choices[key] ? typeof value === "string" && choices[key].includes(value) : key === "activeSubject" ? typeof value === "string" : key === "selectedBankIds" ? value === null || strings(value) : key === "selectedScopedCats" || key === "selectedOriginTypes" ? strings(value) : key === "selectedTier" || key === "examTier" ? tier(value) : typeof prefs[key] === "number" ? count(value) && value > 0 : typeof value === "boolean";
       if (valid) Object.assign(prefs, { [key]: value });
       else if (!legacy) throw new PayloadError("CORRUPT", `prefs.${key}`);
     }
@@ -3993,13 +3994,13 @@
     return Array.from(totals, ([name, count2]) => ({ name, count: count2 }));
   }
   function metadata(bank) {
-    const { bankId, source, subject, fileName, title, description, bankVersion, questions } = bank;
+    const { bankId, source, subject: subject2, fileName, title, description, bankVersion, questions } = bank;
     const totalCount = questions.length;
     const proofCount = questions.filter((q) => q.kind === "proof").length;
     return {
       bankId,
       source,
-      subject,
+      subject: subject2,
       fileName,
       title,
       description,
@@ -4016,6 +4017,12 @@
   }
   function isOrphanKey(key) {
     return !!parseQuestionKey(key)?.questionId.startsWith("~orphan:");
+  }
+  var ALL_SUBJECTS = "__all__";
+  var RESERVED_SUBJECTS = ["大学化学"];
+  function subjectOfEntry(entry) {
+    const name = entry.subject.trim() || entry.fileName.split("/").slice(0, -1)[0];
+    return name && name !== ALL_SUBJECTS ? name : "默认学科";
   }
   function withoutWrongBook(record2) {
     return { ...record2, inWrongBook: false, wrongReason: "", addedAt: 0, wrongStreak: 0, wbRightStreak: 0 };
@@ -4124,7 +4131,6 @@
       this.questions.clear();
       this.pending.clear();
       this.rawBankIds.clear();
-      this.tags = [];
       this.batchMigration = { changed: false };
       try {
         const manifest = window.__PORTABLE_QUIZ_MANIFEST__;
@@ -4162,7 +4168,27 @@
         if (unresolved.length) toast(`缺少 _catalog.js，未能载入 ${unresolved.length} 套内嵌题库：${unresolved.slice(0, 3).join("、")}`);
         for (const bank of data2.extraBanks) this.cache(this.imported(bank));
         this.storage.setBankDependencies(this.dependencies());
-        if (this.prefs.selectedBankIds?.length && !this.selectedIds.length) this.resetFilters(null);
+        const selected = this.prefs.selectedBankIds;
+        let inferred = "";
+        if (!this.prefs.activeSubject && selected?.length) {
+          for (const id of selected) {
+            const entry = this.entries.get(id);
+            if (!entry) continue;
+            const name = subjectOfEntry(entry);
+            if (inferred && inferred !== name) {
+              inferred = ALL_SUBJECTS;
+              break;
+            }
+            inferred = name;
+          }
+        }
+        if (inferred) this.prefs.activeSubject = inferred;
+        else this.tags = [];
+        const scope = inferred ? null : this.subjectBankIds();
+        if (scope?.length && selected && !scope.some((id) => selected.includes(id))) {
+          if (this.currentSubject !== ALL_SUBJECTS) this.resetFilters(scope);
+          else if (selected.length) this.resetFilters(null);
+        }
       } finally {
         const migration = this.batchMigration;
         this.batchMigration = void 0;
@@ -4188,8 +4214,50 @@
         extraBanks: [...this.banks.values()].filter((bank) => bank.source === "import")
       };
     }
+    get subjects() {
+      const groups = /* @__PURE__ */ new Map();
+      for (const entry of this.entries.values()) {
+        const name = subjectOfEntry(entry);
+        let group = groups.get(name);
+        if (!group) {
+          group = { name, count: 0, bankIds: [], reserved: false };
+          groups.set(name, group);
+        }
+        group.count += entry.totalCount;
+        group.bankIds.push(entry.bankId);
+      }
+      for (const name of RESERVED_SUBJECTS) {
+        if (!groups.has(name)) groups.set(name, { name, count: 0, bankIds: [], reserved: true });
+      }
+      return [...groups.values()];
+    }
+    get currentSubject() {
+      const { activeSubject } = this.prefs;
+      const subjects = this.subjects;
+      if (activeSubject === ALL_SUBJECTS) {
+        const first = subjects.find((s) => !s.reserved);
+        return subjects.some((s) => !s.reserved && s !== first) ? ALL_SUBJECTS : first?.name ?? "";
+      }
+      return subjects.some((s) => s.name === activeSubject) ? activeSubject : subjects.find((s) => !s.reserved)?.name ?? "";
+    }
+    subjectBankIds(subject2 = this.currentSubject) {
+      if (!subject2 || subject2 === ALL_SUBJECTS) return [...this.entries.keys()];
+      return this.subjects.find((s) => s.name === subject2)?.bankIds ?? [];
+    }
+    setSubject(subject2) {
+      if (subject2 === this.currentSubject) return;
+      this.prefs.activeSubject = subject2;
+      this.resetFilters(subject2 === ALL_SUBJECTS ? null : this.subjectBankIds(subject2));
+      this.touchConfig();
+      this.navGeneration++;
+    }
     get selectedIds() {
-      return [...this.entries.keys()].filter((id) => !this.prefs.selectedBankIds || this.prefs.selectedBankIds.includes(id));
+      const subject2 = this.currentSubject;
+      const ids = this.subjectBankIds(subject2);
+      const selected = this.prefs.selectedBankIds;
+      if (!selected || !ids.length) return ids;
+      const matches2 = ids.filter((id) => selected.includes(id));
+      return matches2.length || subject2 === ALL_SUBJECTS ? matches2 : ids;
     }
     resetFilters(ids) {
       this.prefs.selectedBankIds = ids;
@@ -4306,15 +4374,27 @@
         bank.source = "import";
         prepared.push(bank);
       }
-      const nextPrefs = {
+      const subject2 = this.currentSubject;
+      const reserved = RESERVED_SUBJECTS.some((name) => name === subject2) && !this.subjectBankIds(subject2).length;
+      const selectedBankIds = reserved ? [] : null;
+      let inScope = false;
+      for (const bank of prepared) {
+        if (subject2 !== ALL_SUBJECTS && subjectOfEntry(bank) !== subject2) continue;
+        inScope = true;
+        if (!selectedBankIds) break;
+        selectedBankIds.push(bank.bankId);
+      }
+      const nextPrefs = inScope ? {
         ...this.prefs,
-        selectedBankIds: null,
+        selectedBankIds,
         selectedScopedCats: ["all"],
         selectedOriginTypes: ["all"]
-      };
+      } : this.prefs;
       await this.storage.saveExtraBanks(prepared, nextPrefs);
-      this.prefs = nextPrefs;
-      this.tags = [];
+      if (inScope) {
+        this.prefs = nextPrefs;
+        this.tags = [];
+      }
       this.batchMigration = { changed: false };
       try {
         for (const bank of prepared) this.cache(bank);
@@ -4366,16 +4446,18 @@
     config() {
       const p = this.prefs;
       const isRandom = p.studyMode === "random";
+      const bankIds = this.selectedIds;
+      const proofMode = p.proofMode === "only_proof" && bankIds.every((id) => !this.entries.get(id).proofCount) ? "no_proof" : p.proofMode;
       return {
         mode: p.studyMode,
-        bankIds: this.selectedIds,
+        bankIds,
         selectedScopedCats: p.selectedScopedCats,
         originTypes: p.selectedOriginTypes,
         tags: this.tags,
         tier: p.studyMode === "exam" ? p.examTier : p.selectedTier,
         smartWeight: p.smartWeight,
         shuffleOptions: p.shuffleOptions,
-        proofMode: p.proofMode,
+        proofMode,
         skipMastered: isRandom ? p.randomSkipMastered : p.sequentialSkipMastered,
         onlyUnseen: isRandom ? p.randomOnlyUnseen : p.sequentialOnlyUnseen,
         durationMinutes: p.examDurationMinutes,
@@ -4785,6 +4867,40 @@
     }
   };
 
+  // src/ui/subjects.ts
+  function subjectChoices(app2) {
+    const subjects = app2.subjects;
+    const choices3 = subjects.map(({ name, reserved }) => ({
+      name,
+      reserved,
+      label: `${name === "大学化学" ? "🧪" : "📘"} ${name}`
+    }));
+    if (subjects.filter((s) => !s.reserved).length >= 2) {
+      choices3.push({ name: ALL_SUBJECTS, reserved: false, label: "🌐 全部学科" });
+    }
+    return choices3;
+  }
+  function switchSubject(app2, name) {
+    app2.setSubject(name);
+    void app2.savePrefs();
+    app2.refresh();
+  }
+  function emptySubject(app2) {
+    const chemistry = app2.currentSubject === "大学化学";
+    const first = app2.subjects.find((s) => !s.reserved);
+    const actions = row(button(chemistry ? "+ 导入大学化学题库" : "+ 导入题库", () => dataModal(app2), "primary"));
+    if (first) actions.append(button(`${app2.view === "home" ? "返回" : "切换到"}${first.name}`, () => switchSubject(app2, first.name)));
+    const heading = row(el("h2", "", chemistry ? "🧪 大学化学" : "尚无题库"));
+    if (chemistry) heading.append(el("span", "pill", "已预留学科"));
+    return el(
+      "section",
+      "panel setup stack empty-subject",
+      heading,
+      muted(chemistry ? "这里是独立的化学工作区，支持离线渲染 \\ce{...} 化学方程式。将学科为「大学化学」的 JSON 题库放入 banks/大学化学/ 并重新构建，或直接导入 JSON 即可开始练习。" : "导入 JSON 题库后即可开始学习。"),
+      actions
+    );
+  }
+
   // src/domain/analytics.ts
   var ACTIVITY_WINDOW_DAYS = 14;
   function pad2(n) {
@@ -5006,8 +5122,12 @@
     ["exam", "📝", "限时作答，交卷评分"]
   ];
   var proofModes2 = [["no_proof", "不含证明题"], ["only_proof", "专练证明题"], ["mixed", "全题型混合"]];
-  function activity(app2, now) {
-    const { prefs, log } = app2;
+  var advancedFiltersOpen = false;
+  var activityOpen = false;
+  var diagTab = "chapters";
+  function activity(app2, now, scope, overview2) {
+    const { prefs } = app2;
+    const log = app2.log.filter((a) => scope.has(a.bankId));
     const today = computeTodayStats(log, now, prefs.dailyGoal);
     const days = computeLast14DaysActivity(log, now);
     const max = Math.max(1, ...days.map((d) => d.count));
@@ -5030,41 +5150,52 @@
       if (goal.value && goal.checkValidity()) {
         prefs.dailyGoal = goal.valueAsNumber;
         void app2.savePrefs();
-        goal.closest("section").replaceWith(activity(app2, now));
+        app2.refresh();
       } else goal.value = String(prefs.dailyGoal);
     };
     const ring = el("div", "ring", el("strong", "", `${today.goalPercent}%`));
     ring.style.setProperty("--filled", `${today.goalPercent}%`);
-    const viewToday = button("查看今日题目 →", () => app2.openBrowse("today"), "link", !today.count);
+    const goalInfo = el(
+      "div",
+      "goal",
+      row(el("strong", "", String(today.count)), muted("/"), goal, muted("题")),
+      muted(`今日正确率 ${today.count ? percent(today.accuracy) : "—"}`)
+    );
+    if (today.count) goalInfo.append(button("查看今日题目 →", () => app2.openBrowse("today"), "link"));
+    const chart = el("details", "activity-chart-toggle", el("summary", "", "📊 近 14 天练习量"), bars);
+    chart.open = activityOpen;
+    chart.ontoggle = () => {
+      activityOpen = chart.open;
+    };
     return el(
       "section",
-      "panel activity-panel",
+      "panel activity-panel stack",
       el("div", "between", el("h2", "", "今日学习"), el("span", "pill", `连续 ${computeStudyStreak(log, now)} 天`)),
-      row(ring, el(
-        "div",
-        "goal",
-        row(el("strong", "", String(today.count)), muted("/"), goal, muted("题")),
-        muted(`${today.goalReached ? "目标已达成" : "每日目标"} · 正确率 ${today.count ? percent(today.accuracy) : "—"}`)
-      )),
-      el("div", "between", el("h3", "", "近 14 天练习量"), viewToday),
-      bars
+      row(ring, goalInfo),
+      overview2,
+      chart
     );
   }
   function overview(app2, entries, now) {
     const selected = new Set(entries.map((e) => e.bankId));
     const total = entries.reduce((n, e) => n + e.totalCount, 0);
     const values = { unseen: total, learning: 0, mastered: 0, shaky: 0, wrongbook: 0 };
-    const labels2 = { unseen: "未做", learning: "学习中", mastered: "已掌握", shaky: "易错", wrongbook: "错题本" };
+    const labels2 = { mastered: "已掌握", learning: "学习中", wrongbook: "错题本", shaky: "易错", unseen: "未做" };
     let due = 0;
     let done = 0;
     let favorites = 0;
     const dueBanks = /* @__PURE__ */ new Set();
-    for (const [key, rec] of Object.entries(app2.stats)) {
+    const studied = /* @__PURE__ */ new Set();
+    for (const key in app2.stats) {
+      const rec = app2.stats[key];
       if (isOrphanKey(key)) continue;
-      if (rec.isFavorite) favorites++;
       const id = parseQuestionKey(key)?.bankId;
       if (!id || !selected.has(id)) continue;
-      if (rec.attempts > 0) done++;
+      if (rec.isFavorite) favorites++;
+      if (rec.attempts > 0) {
+        done++;
+        studied.add(id);
+      }
       if (isDueForReview(rec, now)) {
         due++;
         dueBanks.add(id);
@@ -5090,18 +5221,12 @@
       const banks = await app2.ensureBanksLoaded([...dueBanks]);
       if (review.isConnected && app2.view === "home") await app2.drill(banks.flatMap((b) => b.questions.filter((q) => isDueForReview(app2.stats[keyOf(q)], Date.now()))), "今日到期复习");
     }, "primary", !due);
-    return el(
-      "section",
-      "panel",
-      el(
-        "div",
-        "between",
-        el("h2", "", "掌握概览"),
-        muted(`已做 ${done} / ${total} 题（${total ? percent(done / total) : "0%"}）`)
-      ),
+    const card = el(
+      "div",
+      "overview",
       bar,
       legend,
-      el("div", "between due", el("strong", "", `今日待复习 · ${due} 题`), review),
+      el("div", "between due", el("strong", "", `🔔 今日待复习 · ${due} 题`), review),
       el(
         "div",
         "between due favorite",
@@ -5109,48 +5234,58 @@
         button("查看收藏 →", () => app2.openBrowse("favorite"), "", !favorites)
       )
     );
+    return { done, total, studied, panel: activity(app2, now, selected, card) };
   }
-  async function diagnostics(app2, node, entries) {
-    const studied = new Set(Object.keys(app2.stats).filter((key) => !isOrphanKey(key)).map((k) => parseQuestionKey(k)?.bankId));
+  async function diagnostics(app2, node, entries, studied) {
     const ids = entries.map((e) => e.bankId);
-    const banks = await app2.ensureBanksLoaded(ids.filter((id) => studied.has(id) || app2.banks.has(id)));
+    const banks = await app2.ensureBanksLoaded(ids.filter((id) => studied.has(id)));
     if (!node.isConnected) return;
     const questions = banks.flatMap((b) => b.questions);
-    const chapters = computeChapterMastery(questions, app2.stats);
-    const tags = computeWeakestTags(questions, app2.stats).slice(0, 6);
+    const tabs = el("div", "segmented");
     const list = el("div", "diagnostics");
-    const target = (name, bankIds, match) => button("🎯 专项突破", async () => {
-      const loaded = await app2.ensureBanksLoaded(bankIds);
-      if (node.isConnected && app2.view === "home") await app2.drill(loaded.flatMap((b) => b.questions.filter(match)), name, "random", app2.prefs.selectedTier);
-    }, "link");
-    const chapter = (bankId, name, total, attempted = 0, accuracy = 0, mastery = 0) => {
-      const label = ids.length > 1 ? `${app2.entries.get(bankId).title} · ${name}` : name;
-      list.append(el("div", "weak", el("strong", "", label), progress(mastery), el(
-        "div",
-        "between",
-        muted(`${attempted} / ${total} 题 · ${attempted ? `正确率 ${percent(accuracy)} · 掌握 ${percent(mastery)}` : "未练习"}`),
-        target(label, [bankId], (q) => q.category === name)
-      )));
-    };
-    for (const c of chapters) chapter(c.bankId, c.category, c.total, c.attempted, c.accuracy, c.mastery);
-    for (const entry of entries) {
-      if (!banks.some((b) => b.bankId === entry.bankId)) for (const cat of entry.categories) chapter(entry.bankId, cat.name, cat.count);
+    const more = row();
+    node.replaceChildren(el("div", "between", el("h2", "", "薄弱点诊断"), tabs), list, more);
+    function chapters() {
+      const stats = new Map(computeChapterMastery(questions, app2.stats).map((c) => [c.scopedKey, c]));
+      return entries.flatMap((e) => e.categories.map(({ name }) => {
+        const c = stats.get(makeQuestionKey(e.bankId, name));
+        return {
+          name: ids.length > 1 ? `${e.title} · ${name}` : name,
+          category: name,
+          bankId: e.bankId,
+          rate: c?.mastery ?? 0,
+          attempted: !!c?.attempted
+        };
+      })).sort((a, b) => Number(b.attempted) - Number(a.attempted) || a.rate - b.rate);
     }
-    const tagList = el("div", "diagnostics");
-    for (const t of tags) tagList.append(el(
-      "div",
-      "weak",
-      el("strong", "", t.tag),
-      progress(t.accuracy),
-      el("div", "between", muted(`${t.attempts} 次 · 错误率 ${percent(t.errorRate)}`), target(t.tag, ids, (q) => q.tags.includes(t.tag)))
-    ));
-    node.replaceChildren(
-      el("h2", "", "薄弱点诊断"),
-      el("h3", "", "易错考点"),
-      tags.length ? tagList : muted("作答后按错误率排列考点。"),
-      el("h3", "", "章节掌握度"),
-      list
-    );
+    function show(tab) {
+      diagTab = tab;
+      tabs.replaceChildren(
+        chip("章节掌握度", tab === "chapters", () => show("chapters")),
+        chip("易错考点", tab === "tags", () => show("tags"))
+      );
+      const items = tab === "chapters" ? chapters() : computeWeakestTags(questions, app2.stats).map((t) => ({ name: t.tag, rate: t.errorRate }));
+      function draw2(expanded) {
+        list.replaceChildren();
+        more.replaceChildren();
+        if (!entries.length) list.append(muted(`导入「${app2.currentSubject}」题库并开始作答后，将在这里展示薄弱章节与考点。`));
+        else if (!items.length) list.append(muted("作答后将在这里展示薄弱项。"));
+        for (const item of expanded ? items : items.slice(0, 5)) {
+          const target = button("专项突破", async () => {
+            const loaded = await app2.ensureBanksLoaded(item.bankId ? [item.bankId] : ids);
+            if (!target.isConnected || app2.view !== "home") return;
+            const pool = loaded.flatMap((b) => b.questions.filter((q) => item.bankId ? q.category === item.category : q.tags.includes(item.name)));
+            await app2.drill(pool, item.name, "random", app2.prefs.selectedTier);
+          }, "link");
+          const label = el("strong", "", item.name);
+          label.title = item.name;
+          list.append(el("div", "weak", row(label, muted(percent(item.rate)), target), progress(item.rate)));
+        }
+        if (items.length > 5) more.append(button(expanded ? "收起" : `展开全部 (${items.length})`, () => draw2(!expanded), "link"));
+      }
+      draw2(false);
+    }
+    show(diagTab);
   }
   function multi(values, value) {
     return values.includes(value) ? values.filter((v) => v !== value) : [...values, value];
@@ -5180,7 +5315,8 @@
         makeQuestionKey(e.bankId, c.name),
         `${entries.length > 1 ? `${e.title} · ` : ""}${c.name}`
       ]));
-      const origins = [...new Set(entries.flatMap((e) => e.originTypes.map((o) => o.name)))].filter((o) => p.proofMode === "mixed" || p.proofMode === "only_proof" === (o === "证明题"));
+      const proofMode = app2.config().proofMode;
+      const origins = [...new Set(entries.flatMap((e) => e.originTypes.map((o) => o.name)))].filter((o) => proofMode === "mixed" || proofMode === "only_proof" === (o === "证明题"));
       const names = [...new Set(entries.flatMap((e) => e.tags.map((t) => t.name)))];
       const chips = el("div", "row tags");
       const all = chip("全部", !app2.tags.length, () => {
@@ -5202,12 +5338,9 @@
         chips.replaceChildren(all, ...tags.filter((_, i) => names[i].toLowerCase().includes(term)));
       };
       renderTags();
-      const section = el(
-        "div",
-        "stack",
-        el("div", "filter-group", el("h3", "", "题型范围"), proof),
-        group("章节", categories, "selectedScopedCats")
-      );
+      const section = el("div", "stack");
+      if (entries.some((e) => e.proofCount)) section.append(el("div", "filter-group", el("h3", "", "题型范围"), proof));
+      section.append(group("章节", categories, "selectedScopedCats"));
       if (names.length) section.append(el(
         "div",
         "filter-group",
@@ -5240,12 +5373,17 @@
         return;
       }
     }
-    const tiers = [...[1, 5, 10, 20, 30, 50, 100].filter((n) => n < total), "all"];
+    const presets = total <= 10 ? [1, 5] : [10, 20, 30, 50];
+    if (typeof c.tier === "number" && c.tier < total && !presets.includes(c.tier)) {
+      presets.push(c.tier);
+      presets.sort((a, b) => a - b);
+    }
+    const tiers = [...presets.filter((n) => n < total), "all"];
     if (!tiers.includes(c.tier)) c.tier = "all";
-    const draw2 = button(`开始${modeNames[c.mode]} →`, () => {
+    const draw2 = button(`▶ 开始${modeNames[c.mode]} →`, () => {
       void app2.start({ ...app2.config(), tier: c.tier });
     }, "primary launch", !total);
-    const tierRow = row();
+    const tierRow = el("div", "row tiers");
     const renderTiers = () => tierRow.replaceChildren(...tiers.map((n) => chip(n === "all" ? "全部" : `${n} 题`, c.tier === n, () => {
       c.tier = p[field] = n;
       app2.touchConfig();
@@ -5253,31 +5391,146 @@
       renderTiers();
     })));
     renderTiers();
-    const toggles = row();
-    if (c.mode === "random") toggles.append(toggle("智能加权", p.smartWeight, (v) => {
-      p.smartWeight = v;
+    const quick = row();
+    function change() {
       app2.touchConfig();
       void app2.savePrefs();
-    }));
-    toggles.append(toggle("选项随机乱序", p.shuffleOptions, (v) => {
-      p.shuffleOptions = v;
-      app2.touchConfig();
-      void app2.savePrefs();
-    }));
-    if (!isExam) toggles.append(toggle("答对自动下一题", p.autoNext, (v) => {
-      p.autoNext = v;
-      app2.touchConfig();
-      void app2.savePrefs();
-    }));
-    controls.append(el("div", "between", el("h3", "", "本轮题量"), muted(`可用 ${total} 题`)), tierRow, toggles, draw2);
+      void launchControls(app2, entries, box, ++launchEpoch);
+    }
+    if (isExam) quick.append(el("h3", "", "时长"), ...[30, 60, 90, 120].map((n) => chip(`${n} 分钟`, p.examDurationMinutes === n, () => {
+      p.examDurationMinutes = n;
+      change();
+    })));
+    else if (c.mode === "random") quick.append(
+      toggle("仅抽未做新题", p.randomOnlyUnseen, (v) => {
+        p.randomOnlyUnseen = v;
+        change();
+      }),
+      toggle("排除已做对/已掌握", p.randomSkipMastered, (v) => {
+        p.randomSkipMastered = v;
+        change();
+      })
+    );
+    else {
+      quick.append(
+        toggle("仅从未做题继续", p.sequentialOnlyUnseen, (v) => {
+          p.sequentialOnlyUnseen = v;
+          change();
+        }),
+        toggle("跳过已掌握", p.sequentialSkipMastered, (v) => {
+          p.sequentialSkipMastered = v;
+          change();
+        })
+      );
+      if (entries.some((e) => app2.cursors[cursorKey(e.bankId, c)] > 0)) {
+        quick.append(button("已记住进度 · 从头开始", () => app2.clearSequentialCursors(), "link"));
+      }
+    }
+    controls.append(el("div", "between", el("h3", "", "本轮题量"), muted(`可用 ${total} 题`)), tierRow, quick, draw2);
   }
   var launchEpoch = 0;
+  function advancedFilters(app2, scope, entries, launch) {
+    const p = app2.prefs;
+    const status = row();
+    const body = el("div", "advanced-filters-body stack");
+    const details = el(
+      "details",
+      "advanced-filters",
+      el("summary", "", el("strong", "", "按章节 / 考点 / 题库精细筛选"), status),
+      body
+    );
+    const reset = () => {
+      app2.resetFilters(null);
+      p.proofMode = "no_proof";
+      app2.touchConfig();
+      void app2.savePrefs();
+      app2.refresh();
+    };
+    function summary() {
+      const parts = [];
+      if (entries.length !== scope.length) parts.push(`${entries.length} 题库`);
+      if (!p.selectedScopedCats.includes("all")) parts.push(`${p.selectedScopedCats.length} 章节`);
+      if (app2.tags.length) parts.push(`${app2.tags.length} 标签`);
+      if (!p.selectedOriginTypes.includes("all")) parts.push(`${p.selectedOriginTypes.length} 原卷题型`);
+      const mode = app2.config().proofMode;
+      if (mode !== "no_proof" && entries.some((e) => e.proofCount)) parts.push(proofModes2.find(([id]) => id === mode)[1]);
+      status.replaceChildren(muted(parts.length ? `已选 ${parts.join(" · ")}` : "全部章节 · 默认设置"));
+      if (parts.length) status.append(button("重置", reset, "link"));
+    }
+    function update() {
+      app2.touchConfig();
+      void app2.savePrefs();
+      summary();
+      void launchControls(app2, entries, launch, ++launchEpoch);
+    }
+    function populate() {
+      if (body.childElementCount) return;
+      if (scope.length > 1 || app2.currentSubject === ALL_SUBJECTS) {
+        const choose = (ids2) => {
+          app2.resetFilters(ids2);
+          app2.touchConfig();
+          void app2.savePrefs();
+          app2.refresh();
+        };
+        body.append(el("div", "between", el("h3", "", "题库"), button("全选", () => choose(null), "link")));
+        const groups = /* @__PURE__ */ new Map();
+        const ids = entries.map((e) => e.bankId);
+        for (const entry of scope) {
+          const subject2 = subjectOfEntry(entry);
+          if (!groups.has(subject2)) groups.set(subject2, el("div", "subject", el("h3", "", subject2)));
+          const selected = ids.includes(entry.bankId);
+          const bank = chip("", selected, () => choose(multi(ids, entry.bankId)));
+          bank.disabled = selected && ids.length === 1 && app2.currentSubject !== ALL_SUBJECTS;
+          bank.classList.add("bank");
+          bank.title = `${entry.description} · ${entry.fileName}`;
+          bank.append(
+            el("strong", "", `${selected ? "✓ " : ""}${entry.title}`),
+            muted(`${entry.totalCount} 题${entry.proofCount ? ` · 证明 ${entry.proofCount}` : ""}`)
+          );
+          groups.get(subject2).append(bank);
+        }
+        body.append(...groups.values());
+      }
+      const secondary = row();
+      const save = () => {
+        app2.touchConfig();
+        void app2.savePrefs();
+      };
+      if (p.studyMode === "random") secondary.append(toggle("智能加权", p.smartWeight, (v) => {
+        p.smartWeight = v;
+        save();
+      }));
+      secondary.append(toggle("选项随机乱序", p.shuffleOptions, (v) => {
+        p.shuffleOptions = v;
+        save();
+      }));
+      if (p.studyMode !== "exam") secondary.append(toggle("答对自动下一题", p.autoNext, (v) => {
+        p.autoNext = v;
+        save();
+      }));
+      body.append(filters(app2, entries, update), secondary);
+    }
+    summary();
+    details.open = advancedFiltersOpen;
+    if (details.open) populate();
+    details.ontoggle = () => {
+      advancedFiltersOpen = details.open;
+      if (details.open) populate();
+    };
+    return details;
+  }
   function homeView(app2, root2) {
     const { prefs: p, savedSession: saved } = app2;
-    const now = Date.now();
-    const entries = app2.selectedIds.map((id) => app2.entries.get(id));
-    const epoch = ++launchEpoch;
-    root2.append(el("div", "between", el("h1", "", "学习工作台"), muted(`${app2.entries.size} 套题库 · 本地学习`)));
+    const current = app2.currentSubject;
+    const strip = row();
+    for (const { name, label, reserved } of subjectChoices(app2)) {
+      const pill = chip(label + (reserved ? " · 待导入" : ""), current === name, () => {
+        if (current !== name) switchSubject(app2, name);
+      });
+      pill.className = `subject-pill${current === name ? " active" : ""}${reserved ? " reserved" : ""}`;
+      strip.append(pill);
+    }
+    root2.append(el("div", "between subject-strip", strip, button("+ 导入题库", () => dataModal(app2), "link")));
     if (saved) {
       const submitted = saved.submittedAt !== void 0;
       const recovery = el("section", "between panel recovery", el(
@@ -5301,101 +5554,35 @@
       ));
       root2.append(recovery);
     }
+    const scope = app2.subjectBankIds(current).map((id) => app2.entries.get(id));
+    const entries = app2.selectedIds.map((id) => app2.entries.get(id));
+    const { done, total, studied, panel } = overview(app2, scope, Date.now());
+    const diagnostic = el("section", "panel stack");
+    const sidebar = el("aside", "stack", panel, diagnostic);
+    const setup = scope.length ? el("section", "panel stack setup") : emptySubject(app2);
+    root2.append(el("div", "layout", setup, sidebar));
+    void diagnostics(app2, diagnostic, scope, studied).catch((error) => {
+      diagnostic.replaceChildren(el("h2", "", "薄弱点诊断"), muted(String(error)), button("重新载入", app2.refresh));
+    });
+    if (!scope.length) return;
     const launch = el("div", "launch-controls");
-    const resetSlot = row();
-    function syncReset() {
-      resetSlot.replaceChildren();
-      if (p.studyMode !== "sequential") return;
-      const keys = entries.map((e) => cursorKey(e.bankId, app2.config()));
-      if (keys.some((k) => app2.cursors[k] > 0)) {
-        resetSlot.append(button("已记住进度 · 从头开始", () => app2.clearSequentialCursors(), "link"));
-      }
-    }
-    const update = () => {
-      app2.touchConfig();
-      syncReset();
-      void app2.savePrefs();
-      void launchControls(app2, entries, launch, launchEpoch);
-    };
     const change = () => {
       app2.touchConfig();
       void app2.savePrefs();
       app2.refresh();
     };
-    const setup = el("section", "panel stack setup", el("h2", "", "学习模式"));
+    setup.append(el("div", "between", el("h1", "", current === ALL_SUBJECTS ? "全部学科" : current), muted(`已做 ${done} / ${total} 题`)));
     const modeRow = el("div", "modes");
     for (const [id, icon, detail] of modes2) {
       const mode = chip("", p.studyMode === id, () => {
         p.studyMode = id;
         change();
       });
-      mode.append(el("strong", "", `${icon} ${modeNames[id]}`), muted(detail));
+      mode.append(el("span", "mode-icon", icon), el("strong", "", modeNames[id]), muted(detail));
       modeRow.append(mode);
     }
-    setup.append(modeRow);
-    if (p.studyMode === "exam") setup.append(row(el("h3", "", "时长"), ...[30, 60, 90, 120].map((n) => chip(`${n} 分钟`, p.examDurationMinutes === n, () => {
-      p.examDurationMinutes = n;
-      change();
-    }))));
-    if (p.studyMode === "random") {
-      setup.append(row(
-        toggle("仅抽未做新题", p.randomOnlyUnseen, (v) => {
-          p.randomOnlyUnseen = v;
-          change();
-        }),
-        toggle("排除已做对/已掌握", p.randomSkipMastered, (v) => {
-          p.randomSkipMastered = v;
-          change();
-        })
-      ));
-    }
-    if (p.studyMode === "sequential") {
-      const opts = row(
-        toggle("仅从未做题继续", p.sequentialOnlyUnseen, (v) => {
-          p.sequentialOnlyUnseen = v;
-          change();
-        }),
-        toggle("跳过已掌握", p.sequentialSkipMastered, (v) => {
-          p.sequentialSkipMastered = v;
-          change();
-        })
-      );
-      opts.append(resetSlot);
-      setup.append(opts);
-    }
-    setup.append(el("div", "between divider", el("h2", "", "练习范围"), row(
-      button("全选", () => {
-        app2.resetFilters(null);
-        app2.touchConfig();
-        syncReset();
-        change();
-      }, "link"),
-      button("导入题库", () => dataModal(app2), "link")
-    )));
-    const subjects = /* @__PURE__ */ new Map();
-    for (const entry of app2.entries.values()) {
-      const subject = entry.subject || entry.fileName.split("/").slice(0, -1)[0] || "其他";
-      if (!subjects.has(subject)) subjects.set(subject, el("div", "subject", el("h3", "", subject)));
-      const selected = app2.selectedIds.includes(entry.bankId);
-      const bank = chip("", selected, () => {
-        app2.resetFilters(multi(app2.selectedIds, entry.bankId));
-        change();
-      });
-      bank.classList.add("bank");
-      bank.title = `${entry.description} · ${entry.fileName}`;
-      bank.append(el("strong", "", `${selected ? "✓ " : ""}${entry.title}`), muted(`${entry.totalCount} 题 · 证明 ${entry.proofCount}`));
-      subjects.get(subject).append(bank);
-    }
-    if (!entries.length) setup.append(muted("请选择题库，或导入 JSON 题库文件。"));
-    setup.append(...subjects.values(), filters(app2, entries, update), launch);
-    const diagnostic = el("section", "panel stack");
-    const sidebar = el("aside", "stack", activity(app2, now), overview(app2, entries, now), diagnostic);
-    root2.append(el("div", "layout", setup, sidebar));
-    syncReset();
-    void launchControls(app2, entries, launch, epoch);
-    void diagnostics(app2, diagnostic, entries).catch((error) => {
-      diagnostic.replaceChildren(el("h2", "", "薄弱点诊断"), muted(String(error)), button("重新载入", app2.refresh));
-    });
+    setup.append(modeRow, launch, advancedFilters(app2, scope, entries, launch));
+    void launchControls(app2, entries, launch, ++launchEpoch);
   }
 
   // src/ui/scratchpad.ts
@@ -5927,7 +6114,13 @@
     return map;
   }
   async function browseView(app2, root2, signal) {
-    const banks = await app2.ensureBanksLoaded([...app2.entries.keys()]);
+    const ids = app2.subjectBankIds();
+    if (!ids.length) {
+      app2.browseInitialLevel = "";
+      root2.append(emptySubject(app2));
+      return;
+    }
+    const banks = await app2.ensureBanksLoaded(ids);
     if (signal.aborted) return;
     const questions = banks.flatMap((b) => b.questions);
     const filters2 = el("div", "row filters");
@@ -6242,11 +6435,19 @@
   }
   async function wrongbookView(app2, root2, signal) {
     signal.addEventListener("abort", () => flushNoteDrafts(app2), { once: true });
-    const keys = Object.keys(app2.stats).filter((k) => app2.stats[k].inWrongBook);
+    const subjectIds = new Set(app2.subjectBankIds());
+    if (!subjectIds.size) {
+      root2.append(emptySubject(app2));
+      return;
+    }
+    const keys = [];
     const ids = /* @__PURE__ */ new Set();
-    for (const key of keys) {
+    for (const key in app2.stats) {
+      if (!app2.stats[key].inWrongBook || isOrphanKey(key)) continue;
       const id = parseQuestionKey(key)?.bankId;
-      if (id && app2.entries.has(id)) ids.add(id);
+      if (!id || !subjectIds.has(id)) continue;
+      keys.push(key);
+      ids.add(id);
     }
     const banks = await app2.ensureBanksLoaded([...ids]);
     if (signal.aborted) return;
@@ -6346,10 +6547,9 @@
     });
     const clear = button("清空错题本", async () => {
       refreshActions();
-      const keys2 = Object.keys(app2.stats).filter((key) => app2.stats[key].inWrongBook);
-      if (!await confirmDialog("清空整个错题本？", "包括未显示的错题。保留笔记和作答历史，清空不可撤销。")) return;
+      if (!await confirmDialog("清空当前学科错题本？", "包括当前学科未显示的错题。保留笔记和作答历史，清空不可撤销。")) return;
       if (signal.aborted) return;
-      app2.removeWrong(keys2, false);
+      app2.removeWrong(keys.filter((key) => app2.stats[key].inWrongBook), false);
       selected.clear();
       render2();
     }, "danger");
@@ -6464,6 +6664,7 @@
   var initialUrlToken = takeUrlLocalToken();
   var root = document.getElementById("app");
   var brand = document.querySelector("#brand");
+  var subject = document.querySelector("#header-subject");
   var data = document.querySelector("#data");
   var font = document.querySelector("#font");
   var theme = document.querySelector("#theme");
@@ -6532,9 +6733,17 @@
     theme.textContent = { light: "亮色", warm: "暖纸", dark: "夜间" }[prefs.theme];
     font.textContent = `字号 · ${{ sm: "小", md: "标准", lg: "大" }[prefs.fontSize]}`;
     updateWarning();
-    document.getElementById("wrong-count").textContent = String(Object.entries(app.stats).filter(([key, record2]) => record2.inWrongBook && !isOrphanKey(key)).length);
+    const sessionView = view === "quiz" || view === "review" || view === "summary";
+    const scope = new Set(sessionView && session2 ? session2.config.bankIds : app.subjectBankIds());
+    let wrong = 0;
+    for (const key in app.stats) {
+      if (app.stats[key].inWrongBook && scope.has(parseQuestionKey(key)?.bankId ?? "") && !isOrphanKey(key)) wrong++;
+    }
+    document.getElementById("wrong-count").textContent = String(wrong);
     const exam = view === "quiz" && session2?.mode === "exam";
     brand.disabled = data.disabled = exam;
+    subject.hidden = !(view === "browse" || view === "wrongbook");
+    subject.disabled = subject.hidden;
     for (const link of nav) {
       const active = link.id === view || link.id === "quiz" && (view === "summary" || view === "review");
       if (active) link.setAttribute("aria-current", "page");
@@ -6552,6 +6761,10 @@
     screen = new AbortController();
     const { signal } = screen;
     updateHeader();
+    if (!subject.hidden) {
+      subject.replaceChildren(...subjectChoices(app).map(({ name, label, reserved }) => new Option(label + (reserved ? " (待导入)" : ""), name)));
+      subject.value = app.currentSubject;
+    }
     root.replaceChildren();
     root.dataset.view = app.view;
     switch (app.view) {
@@ -6592,6 +6805,7 @@
   void app.init().then(() => {
     header.inert = false;
     brand.onclick = () => app.go("home");
+    subject.onchange = () => switchSubject(app, subject.value);
     for (const view of ["home", "browse", "wrongbook"]) document.getElementById(view).onclick = () => app.go(view);
     document.getElementById("quiz").onclick = () => app.session?.finished ? app.go("summary") : void app.resume();
     data.onclick = () => dataModal(app);

@@ -53,6 +53,16 @@ export function isOrphanKey(key: string) {
   return !!parseQuestionKey(key)?.questionId.startsWith('~orphan:');
 }
 
+export const ALL_SUBJECTS = '__all__';
+export const RESERVED_SUBJECTS = ['大学化学'] as const;
+
+export function subjectOfEntry(entry: Pick<BankManifestEntry, 'subject' | 'fileName'>): string {
+  const name = entry.subject.trim() || entry.fileName.split('/').slice(0, -1)[0];
+  return name && name !== ALL_SUBJECTS ? name : '默认学科';
+}
+
+interface Subject { name: string; count: number; bankIds: string[]; reserved: boolean }
+
 type View = 'home' | 'browse' | 'wrongbook' | 'quiz' | 'summary' | 'review';
 type BookChange = { record: QuestionRecord; previous: QuestionRecord; key: string; sessionId?: string };
 
@@ -172,7 +182,6 @@ export class AppState {
     this.questions.clear();
     this.pending.clear();
     this.rawBankIds.clear();
-    this.tags = [];
     this.batchMigration = { changed: false };
     try {
       const manifest = window.__PORTABLE_QUIZ_MANIFEST__;
@@ -212,7 +221,28 @@ export class AppState {
       if (unresolved.length) toast(`缺少 _catalog.js，未能载入 ${unresolved.length} 套内嵌题库：${unresolved.slice(0, 3).join('、')}`);
       for (const bank of data.extraBanks) this.cache(this.imported(bank));
       this.storage.setBankDependencies(this.dependencies());
-      if (this.prefs.selectedBankIds?.length && !this.selectedIds.length) this.resetFilters(null);
+      const selected = this.prefs.selectedBankIds;
+      let inferred = '';
+      if (!this.prefs.activeSubject && selected?.length) {
+        for (const id of selected) {
+          const entry = this.entries.get(id);
+          if (!entry) continue;
+          const name = subjectOfEntry(entry);
+          if (inferred && inferred !== name) {
+            inferred = ALL_SUBJECTS;
+            break;
+          }
+          inferred = name;
+        }
+      }
+      if (inferred) this.prefs.activeSubject = inferred;
+      else this.tags = [];
+      const scope = inferred ? null : this.subjectBankIds();
+      // An empty selection marks a reserved workspace until its first manifest arrives.
+      if (scope?.length && selected && !scope.some(id => selected.includes(id))) {
+        if (this.currentSubject !== ALL_SUBJECTS) this.resetFilters(scope);
+        else if (selected.length) this.resetFilters(null);
+      }
     } finally {
       const migration = this.batchMigration;
       this.batchMigration = undefined;
@@ -239,8 +269,54 @@ export class AppState {
     };
   }
 
+  get subjects(): Subject[] {
+    const groups = new Map<string, Subject>();
+    for (const entry of this.entries.values()) {
+      const name = subjectOfEntry(entry);
+      let group = groups.get(name);
+      if (!group) {
+        group = { name, count: 0, bankIds: [], reserved: false };
+        groups.set(name, group);
+      }
+      group.count += entry.totalCount;
+      group.bankIds.push(entry.bankId);
+    }
+    for (const name of RESERVED_SUBJECTS) {
+      if (!groups.has(name)) groups.set(name, { name, count: 0, bankIds: [], reserved: true });
+    }
+    return [...groups.values()];
+  }
+
+  get currentSubject(): string {
+    const { activeSubject } = this.prefs;
+    const subjects = this.subjects;
+    if (activeSubject === ALL_SUBJECTS) {
+      const first = subjects.find(s => !s.reserved);
+      return subjects.some(s => !s.reserved && s !== first) ? ALL_SUBJECTS : first?.name ?? '';
+    }
+    return subjects.some(s => s.name === activeSubject) ? activeSubject : subjects.find(s => !s.reserved)?.name ?? '';
+  }
+
+  subjectBankIds(subject = this.currentSubject): string[] {
+    if (!subject || subject === ALL_SUBJECTS) return [...this.entries.keys()];
+    return this.subjects.find(s => s.name === subject)?.bankIds ?? [];
+  }
+
+  setSubject(subject: string) {
+    if (subject === this.currentSubject) return;
+    this.prefs.activeSubject = subject;
+    this.resetFilters(subject === ALL_SUBJECTS ? null : this.subjectBankIds(subject));
+    this.touchConfig();
+    this.navGeneration++;
+  }
+
   get selectedIds() {
-    return [...this.entries.keys()].filter(id => !this.prefs.selectedBankIds || this.prefs.selectedBankIds.includes(id));
+    const subject = this.currentSubject;
+    const ids = this.subjectBankIds(subject);
+    const selected = this.prefs.selectedBankIds;
+    if (!selected || !ids.length) return ids;
+    const matches = ids.filter(id => selected.includes(id));
+    return matches.length || subject === ALL_SUBJECTS ? matches : ids;
   }
 
   resetFilters(ids: string[] | null) {
@@ -355,11 +431,23 @@ export class AppState {
       bank.source = 'import';
       prepared.push(bank);
     }
-    const nextPrefs: UserPrefs = { ...this.prefs, selectedBankIds: null, selectedScopedCats: ['all'],
-      selectedOriginTypes: ['all'] };
+    const subject = this.currentSubject;
+    const reserved = RESERVED_SUBJECTS.some(name => name === subject) && !this.subjectBankIds(subject).length;
+    const selectedBankIds: string[] | null = reserved ? [] : null;
+    let inScope = false;
+    for (const bank of prepared) {
+      if (subject !== ALL_SUBJECTS && subjectOfEntry(bank) !== subject) continue;
+      inScope = true;
+      if (!selectedBankIds) break;
+      selectedBankIds.push(bank.bankId);
+    }
+    const nextPrefs: UserPrefs = inScope ? { ...this.prefs, selectedBankIds, selectedScopedCats: ['all'],
+      selectedOriginTypes: ['all'] } : this.prefs;
     await this.storage.saveExtraBanks(prepared, nextPrefs);
-    this.prefs = nextPrefs;
-    this.tags = [];
+    if (inScope) {
+      this.prefs = nextPrefs;
+      this.tags = [];
+    }
     this.batchMigration = { changed: false };
     try {
       for (const bank of prepared) this.cache(bank);
@@ -416,9 +504,12 @@ export class AppState {
   config(): SessionConfig {
     const p = this.prefs;
     const isRandom = p.studyMode === 'random';
-    return { mode: p.studyMode, bankIds: this.selectedIds, selectedScopedCats: p.selectedScopedCats,
+    const bankIds = this.selectedIds;
+    const proofMode = p.proofMode === 'only_proof' && bankIds.every(id => !this.entries.get(id)!.proofCount)
+      ? 'no_proof' : p.proofMode;
+    return { mode: p.studyMode, bankIds, selectedScopedCats: p.selectedScopedCats,
       originTypes: p.selectedOriginTypes, tags: this.tags, tier: p.studyMode === 'exam' ? p.examTier : p.selectedTier,
-      smartWeight: p.smartWeight, shuffleOptions: p.shuffleOptions, proofMode: p.proofMode,
+      smartWeight: p.smartWeight, shuffleOptions: p.shuffleOptions, proofMode,
       skipMastered: isRandom ? p.randomSkipMastered : p.sequentialSkipMastered,
       onlyUnseen: isRandom ? p.randomOnlyUnseen : p.sequentialOnlyUnseen,
       durationMinutes: p.examDurationMinutes, examTier: p.examTier };

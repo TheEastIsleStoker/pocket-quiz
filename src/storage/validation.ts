@@ -47,6 +47,7 @@ export function preferences(raw: unknown, legacy = false): UserPrefs {
     if (!(key in raw)) continue;
     const value = raw[key];
     const valid = choices[key] ? typeof value === 'string' && choices[key].includes(value)
+      : key === 'activeSubject' ? typeof value === 'string'
       : key === 'selectedBankIds' ? value === null || strings(value)
       : key === 'selectedScopedCats' || key === 'selectedOriginTypes' ? strings(value)
       : key === 'selectedTier' || key === 'examTier' ? tier(value)

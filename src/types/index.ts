@@ -374,6 +374,7 @@ export interface PersistedSession {
 export interface UserPrefs {
   theme: ThemeName;
   fontSize: FontSizeName;
+  activeSubject: string;
   /** null 表示首次启动时全选 */
   selectedBankIds: string[] | null;
   proofMode: ProofMode;
@@ -682,6 +683,7 @@ export function parseQuestionKey(key: string): { bankId: string; questionId: str
 export const DEFAULT_USER_PREFS: UserPrefs = {
   theme: 'light',
   fontSize: 'md',
+  activeSubject: '',
   selectedBankIds: null,
   proofMode: 'no_proof',
   selectedScopedCats: ['all'],

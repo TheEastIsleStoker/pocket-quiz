@@ -1,6 +1,7 @@
 import { getMasteryStatus, isDueForReview } from '../domain/spaced-repetition';
 import type { AttemptLogEntry, AttemptOutcome, Question } from '../types';
 import type { AppState } from './state';
+import { emptySubject } from './subjects';
 import { button, el, muted, pager, row, search, select } from './dom';
 import { chapterOf, displayOptions, keyOf } from './round';
 import { choices, explanation, matchesKeyword, stem } from './question';
@@ -59,7 +60,13 @@ export function summarizeTodayAttempts(log: readonly AttemptLogEntry[], now = Da
 }
 
 export async function browseView(app: AppState, root: HTMLElement, signal: AbortSignal) {
-  const banks = await app.ensureBanksLoaded([...app.entries.keys()]);
+  const ids = app.subjectBankIds();
+  if (!ids.length) {
+    app.browseInitialLevel = '';
+    root.append(emptySubject(app));
+    return;
+  }
+  const banks = await app.ensureBanksLoaded(ids);
   if (signal.aborted) return;
   const questions = banks.flatMap(b => b.questions);
   const filters = el('div', 'row filters');

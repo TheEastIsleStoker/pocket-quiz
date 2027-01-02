@@ -14,13 +14,14 @@ function copyOfflineKatex() {
   const fontsSrc = path.join(katexDist, 'fonts');
   const fontsDst = path.join(vendorDir, 'fonts');
 
-  if (!fs.existsSync(katexDist)) {
-    console.warn('[build-app] katex dist not found, skipping vendor copy.');
-    return;
+  const mhchem = path.join(katexDist, 'contrib', 'mhchem.min.js');
+  if (!fs.existsSync(mhchem)) {
+    throw new Error(`[build-app] Required offline KaTeX extension missing: ${mhchem}`);
   }
 
   fs.mkdirSync(fontsDst, { recursive: true });
   fs.copyFileSync(path.join(katexDist, 'katex.min.js'), path.join(vendorDir, 'katex.min.js'));
+  fs.copyFileSync(mhchem, path.join(vendorDir, 'mhchem.min.js'));
 
   // Rewrite katex.min.css to only reference .woff2 fonts so package stays lightweight & offline-friendly
   const rawCss = fs.readFileSync(path.join(katexDist, 'katex.min.css'), 'utf8');
@@ -33,7 +34,7 @@ function copyOfflineKatex() {
       copiedFonts++;
     }
   }
-  console.log(`[build-app] Synced offline KaTeX (katex.min.js, katex.min.css, ${copiedFonts} woff2 fonts)`);
+  console.log(`[build-app] Synced offline KaTeX (katex.min.js, mhchem.min.js, katex.min.css, ${copiedFonts} woff2 fonts)`);
 }
 
 async function bundleApp() {
